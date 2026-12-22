@@ -1,15 +1,24 @@
-name: CI/CD
+name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_check:
+        type: boolean
+        default: false
+    outputs:
+      summary:
+        value: ${{ jobs.summary.outputs.result }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -17,75 +26,290 @@ defaults:
     shell: bash
 
 jobs:
-  checks:
-    if: ${{ github.event.repository.visibility == 'public' }}
+  backend:
+    if: &enabled >-
+      github.event_name == 'workflow_dispatch' || github.event.repository.visibility == 'public'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: |
-            backend/package-lock.json
-            frontend/package-lock.json
-      - name: Test backend
-        working-directory: backend
+          cache-dependency-path: backend/package-lock.json
+      - working-directory: backend
         run: |
           npm ci
-          npm test
+          npm run test:coverage
           npm run test:integration
-      - name: Test and build frontend
+      - name: Upload backend coverage
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: backend-coverage
+          path: backend/coverage.lcov
+          if-no-files-found: error
+          retention-days: 7
+
+  frontend:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - &frontend-node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm run test:coverage
+          npm run build
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          if-no-files-found: error
+          retention-days: 7
+
+  simulator:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: simulator/package-lock.json
+      - working-directory: simulator
+        run: |
+          npm ci
+          npm run test:coverage
+      - name: Upload simulator coverage
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: simulator-coverage
+          path: simulator/coverage.lcov
+          if-no-files-found: error
+          retention-days: 7
+
+  audit:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - *checkout
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Audit production and development dependencies
+        run: bash .github/scripts/audit.sh "$RUNNER_TEMP/audit" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload dependency reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-audit
+          path: ${{ runner.temp }}/audit/*.json
+          retention-days: 7
+          if-no-files-found: error
+
+  codeql:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - *checkout
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+  architecture:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: |
+          npm ci --prefix backend
+          npm ci --prefix frontend
+          npm --prefix backend run test:architecture
+          npm --prefix frontend run check:boundaries
+          npm --prefix frontend run test:unit -- tests/unit/architecture
+
+  compatibility:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: |
+          npm ci --prefix backend
+          npm --prefix backend run test:compatibility
+          node --test simulator/test/backup.test.js
+
+  infrastructure:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - name: Validate demo and isolated test configurations
+        run: bash .github/scripts/check-compose.sh
+
+  workflow-policy:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: .github/package-lock.json
+      - run: |
+          npm ci --prefix .github --ignore-scripts
+          npm --prefix .github test
+
+  documentation:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: .github/package-lock.json
+      - run: |
+          npm ci --prefix .github --ignore-scripts
+          node .github/scripts/check-docs.mjs
+
+  polling:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *frontend-node
+      - &chromium
         working-directory: frontend
         run: |
           npm ci
-          npm test
-          npm run build
-      - name: Validate Compose configuration
-        run: docker compose config --quiet
-
-  delivery:
-    needs: checks
-    if: ${{ github.event.repository.visibility == 'public' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      COMPOSE_PROJECT_NAME: sgr-monitoring-release
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Build demo images
-        run: docker compose build
-      - name: Package demo
-        run: |
-          bundle_dir="$RUNNER_TEMP/sgr-monitoring-demo"
-          mkdir -p "$bundle_dir/mosquitto"
-          docker compose config --no-path-resolution > "$bundle_dir/compose.yaml"
-          cp mosquitto/mosquitto.conf "$bundle_dir/mosquitto/"
-
-          docker image save --output "$bundle_dir/images.tar" \
-            "${COMPOSE_PROJECT_NAME}-backend:latest" \
-            "${COMPOSE_PROJECT_NAME}-frontend:latest" \
-            "${COMPOSE_PROJECT_NAME}-simulator:latest"
-
-          tar -C "$bundle_dir" -czf "$RUNNER_TEMP/sgr-monitoring-demo-linux-amd64-${GITHUB_SHA}.tar.gz" \
-            compose.yaml mosquitto images.tar
-      - name: Smoke-test packaged demo
-        working-directory: ${{ runner.temp }}/sgr-monitoring-demo
-        run: |
-          trap 'docker compose down --volumes' EXIT
-          docker compose up --no-build --wait --wait-timeout 60
-          curl --fail --silent --show-error --retry 3 --retry-connrefused http://127.0.0.1:8080/ > /dev/null
-          curl --fail --silent --show-error http://127.0.0.1:8080/admin > /dev/null
-          curl --fail --silent --show-error http://127.0.0.1:8080/api/devices | jq -e 'length == 3'
-      - name: Upload demo package
+          npx playwright install --with-deps chromium --only-shell
+      - run: npm --prefix frontend run test:e2e
+        env: &diagnostics
+          SGR_DIAGNOSTICS: ${{ runner.temp }}/diagnostics
+      - &failure-artifacts
+        name: Upload failure diagnostics
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: ${{ runner.temp }}/sgr-monitoring-demo-linux-amd64-${{ github.sha }}.tar.gz
-          archive: false
-          if-no-files-found: error
+          name: diagnostics-${{ github.job }}
+          path: |
+            frontend/test-results/**/*.zip
+            frontend/test-results/**/*.png
+            ${{ runner.temp }}/diagnostics/
+          if-no-files-found: warn
           retention-days: 7
+
+  # Floci needs Docker socket access. Never use pull_request_target for these tests.
+  realtime:
+    if: &trusted >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.repository.visibility == 'public' &&
+       (github.event_name == 'push' ||
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.user.type == 'User')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *frontend-node
+      - *chromium
+      - run: npm --prefix frontend run test:e2e:realtime
+        env: *diagnostics
+      - *failure-artifacts
+
+  mqtt:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - run: bash tests/integration/mqtt/run.sh
+        env: *diagnostics
+      - *failure-artifacts
+
+  integration:
+    if: *trusted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - run: ./tests/integration/realtime/run.sh
+        env: *diagnostics
+      - *failure-artifacts
+
+  delivery:
+    needs: [audit, workflow-policy, infrastructure]
+    if: >-
+      inputs.release_check != true &&
+      needs.audit.result == 'success' && needs.workflow-policy.result == 'success' &&
+      needs.infrastructure.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || github.event.repository.visibility == 'public')
+    uses: ./.github/workflows/delivery.yml
+
+  summary:
+    name: CI summary
+    outputs:
+      result: ${{ steps.gate.outcome }}
+    needs: [backend, frontend, simulator, architecture, compatibility, infrastructure, documentation, polling, mqtt, realtime, integration, audit, codeql, workflow-policy, delivery]
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event.repository.visibility == 'public')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all applicable checks
+        id: gate
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          RELEASE: ${{ inputs.release_check || false }}
+          PUBLIC: ${{ github.event.repository.visibility == 'public' }}
+          EXTERNAL: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.type != 'User') }}
+        run: |
+          jq -r 'to_entries[] | "- \(.key) → \(.value.result)"' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          jq -e --argjson release "$RELEASE" --argjson public "$PUBLIC" --argjson external "$EXTERNAL" '
+            all(to_entries[];
+              if ($external and (.key == "realtime" or .key == "integration"))
+                 or ($release and .key == "delivery")
+                 or (($public | not) and .key == "codeql")
+              then .value.result == "skipped"
+              else .value.result == "success" end)
+          ' <<< "$RESULTS"

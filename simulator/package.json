@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node src/main.js"
+    "test": "node --test",
+    "start": "node src/main.js",
+    "test:coverage": "node --experimental-test-coverage --test-coverage-lines=85 --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-include=\"src/**/*.js\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage.lcov --test"
   },
   "dependencies": {
-    "mqtt": "^5.17.0"
+    "mqtt": "^5.18.0"
   }
 }

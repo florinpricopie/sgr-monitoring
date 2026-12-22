@@ -5,6 +5,7 @@ import { DeviceEventsModule } from './features/events/device-events.module';
 import { TelemetryModule } from './features/telemetry/telemetry.module';
 
 @Module({
-  imports: [DevicesModule, TelemetryModule, CommandsModule, DeviceEventsModule],
+  // Register the fixed /devices/notifications route before /devices/:deviceId.
+  imports: [DeviceEventsModule, DevicesModule, TelemetryModule, CommandsModule],
 })
 export class AppModule {}

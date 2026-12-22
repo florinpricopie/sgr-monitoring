@@ -1,0 +1,43 @@
+import { expect, test } from '@playwright/test';
+
+test('a door incident stops collection, notifies the owner and can be resolved', async ({ page }) => {
+  await page.goto('/admin/devices/sgr-03');
+  const article = page.getByRole('article');
+  const simulate = article.getByRole('button', { name: 'Simulează deschiderea ușii' });
+  const resolve = article.getByRole('button', { name: 'Confirmă verificarea' });
+  const inbox = page.getByRole('region', { name: 'E-mailuri simulate' });
+  await expect(inbox).toContainText('Încă nu sunt e-mailuri');
+  const preference = inbox.getByRole('combobox', { name: 'Limba e-mailurilor viitoare' });
+  await expect(preference).toHaveValue('ro');
+  await preference.selectOption('en');
+  await expect(preference).toHaveValue('en');
+  await simulate.click();
+  await expect(article).toContainText('Colectare oprită');
+  await expect(article).toContainText('Suspiciune de manipulare');
+  await expect(simulate).toHaveCount(0);
+  await expect(page.getByText(/^Suspiciune de manipulare ·/)).toBeVisible();
+
+  await inbox.getByText('Suspiciune de manipulare la aparatul sgr-03').click();
+  await expect(inbox.getByText(/Aparatul sgr-03 .* a detectat deschiderea ușii/)).toBeVisible();
+  await expect(inbox.getByText('sgr-03@example.test · sgr-03')).toBeVisible();
+  await inbox.getByText('Vezi originalul (EN)').click();
+  await expect(inbox.getByText('Suspected tampering at device sgr-03')).toBeVisible();
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  const englishInbox = page.getByRole('region', { name: 'Simulated emails' });
+  await expect(englishInbox.getByText('Original (EN)')).toBeVisible();
+  await expect(englishInbox.getByText(/Device sgr-03 .* detected/)).toBeVisible();
+  await page.getByRole('button', { name: 'RO', exact: true }).click();
+  await resolve.click();
+  await expect(article).toContainText('Disponibil');
+  await expect(simulate).toBeEnabled();
+  await expect(resolve).toHaveCount(0);
+  await page.reload();
+  await expect(preference).toHaveValue('en');
+  await preference.selectOption('ro');
+  await expect(preference).toHaveValue('ro');
+  await inbox.getByText('Suspiciune de manipulare la aparatul sgr-03').click();
+  await expect(inbox.getByText('Vezi originalul (EN)')).toBeVisible();
+  await expect(article).toContainText('Disponibil');
+  await expect(inbox.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByText(/^Suspiciune de manipulare ·/)).toHaveCount(1);
+});

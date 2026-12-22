@@ -1,0 +1,13 @@
+{
+  "name": "sgr-floci",
+  "private": true,
+  "dependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1194.0",
+    "@aws-sdk/client-apigatewayv2": "^3.1194.0",
+    "@aws-sdk/client-dynamodb": "^3.1194.0",
+    "@aws-sdk/client-lambda": "^3.1194.0",
+    "@aws-sdk/client-sqs": "^3.1194.0",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4"
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "app": {
+    "brand": "Monitoring",
+    "nav": "Main navigation",
+    "map": "Map",
+    "admin": "Administration",
+    "demo": "Simulated data",
+    "language": "Language",
+    "manage": "Device management",
+    "points": "Return points",
+    "mapTitle": "Return points in Cluj-Napoca | SGR Monitoring",
+    "adminTitle": "Device management | SGR Monitoring",
+    "missing": "Page not found."
+  },
+  "map": {
+    "loading": "Loading map…",
+    "label": "Map of return points",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out"
+  },
+  "devices": {
+    "title": "Devices",
+    "loading": "Loading devices…",
+    "error": "Could not load devices.",
+    "retry": "Retry",
+    "empty": "No devices available.",
+    "available": "Available",
+    "pending": "Status pending",
+    "stopped": "Collection stopped",
+    "full": "Full",
+    "waiting": "Waiting for RetuRO",
+    "incident": "Suspected tampering",
+    "maintenance": "Under maintenance",
+    "active": "Active"
+  },
+  "reading": {
+    "empty": "No readings yet.",
+    "fill": "Fill level",
+    "time": "Time",
+    "stale": "Stale data",
+    "pending": "Waiting for the first reading"
+  },
+  "admin": {
+    "details": "Details and commands →",
+    "back": "← All devices",
+    "loading": "Loading device…",
+    "error": "Could not load device."
+  },
+  "actions": {
+    "freeze": "Freeze",
+    "unfreeze": "Unfreeze",
+    "wait": "Freeze · Waiting for RetuRO",
+    "bag": "Bag replaced",
+    "simulate": "Simulate door opening",
+    "confirm": "Confirm inspection"
+  },
+  "commands": {
+    "setMode": "Mode change",
+    "replaceBag": "Bag replacement",
+    "simulateDoorOpen": "Door opening simulation",
+    "resolveIncident": "Inspection confirmation",
+    "pending": "Pending",
+    "applied": "Applied",
+    "failed": "Failed",
+    "expired": "Expired",
+    "reconciled": "Confirmation did not arrive in time. The device reported applying this command in its telemetry.",
+    "latest": "Latest command",
+    "sending": "Sending command…",
+    "pollError": "Command status is temporarily unavailable. Retrying automatically.",
+    "submitError": "Could not confirm that the command was sent. Try again.",
+    "superseded": "A newer command exists. The previous command’s result is no longer displayed.",
+    "unavailable": "The command is no longer available."
+  },
+  "events": {
+    "title": "Recent events",
+    "empty": "No events recorded.",
+    "full": "Device full",
+    "unknown": "Event {{id}}"
+  },
+  "inbox": {
+    "title": "Simulated emails",
+    "error": "Could not refresh messages. Retrying automatically.",
+    "empty": "No incident emails yet.",
+    "language": "Language for future emails",
+    "saving": "Saving…",
+    "saveError": "Could not save the language. Please try again.",
+    "translated": "Translated from {{language}}",
+    "viewOriginal": "View original ({{language}})",
+    "original": "Original ({{language}})"
+  },
+  "errors": {
+    "COMMAND_EXPIRED": "The command expired before it could be applied.",
+    "FILL_THRESHOLD_NOT_REACHED": "The device has not reached the fill threshold.",
+    "DEVICE_NOT_ACCEPTING": "The simulation requires a device that accepts containers.",
+    "NO_OPEN_INCIDENT": "The device has no open incident.",
+    "UNKNOWN_COMMAND": "Unknown command.",
+    "INVALID_COMMAND": "Invalid command.",
+    "DEVICE_NOT_FOUND": "Device not found.",
+    "COMMAND_NOT_FOUND": "Command not found.",
+    "COMMAND_PENDING": "A command is already pending."
+  }
+}

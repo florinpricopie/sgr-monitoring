@@ -1,0 +1,38 @@
+# Layer over compose.yaml and compose.sqs.yaml for local WebSocket delivery.
+services:
+  frontend:
+    build:
+      args:
+        VITE_WEBSOCKET_URL: ws://127.0.0.1:8081/ws
+
+  floci:
+    environment:
+      FLOCI_SERVICES_LAMBDA_DOCKER_NETWORK: ${COMPOSE_PROJECT_NAME}_default
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  realtime-init:
+    build: ./lambdas/realtime
+    depends_on:
+      sqs-init:
+        condition: service_completed_successfully
+    volumes:
+      - websocket-config:/config
+
+  websocket:
+    image: nginx:stable-alpine
+    depends_on:
+      realtime-init:
+        condition: service_completed_successfully
+    volumes:
+      - websocket-config:/etc/nginx/conf.d:ro
+    ports:
+      - "127.0.0.1:8081:80"
+
+  backend:
+    depends_on:
+      websocket:
+        condition: service_started
+
+volumes:
+  websocket-config:

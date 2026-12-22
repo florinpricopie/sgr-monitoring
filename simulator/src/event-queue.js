@@ -4,6 +4,9 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { EventTypeId } from './event-types.js';
 
+// Tag new values so replay preserves arbitrary legacy messages in the same SQLite column.
+const codePrefix = 'reasonCode:';
+
 export class EventQueue {
   #database;
   #insert;
@@ -34,22 +37,26 @@ export class EventQueue {
       )
     `);
     this.#readDeviceState = this.#database.prepare(`
-      SELECT fill_percent AS fillPercent, mode, incident_locked AS incidentLocked
+      SELECT fill_percent AS fillPercent, mode, incident_locked AS incidentLocked,
+             freeze_reason AS freezeReason, mode_version AS modeVersion, last_mode_command_id AS lastModeCommandId
       FROM simulator_devices WHERE device_id = ?
     `);
     this.#writeDeviceState = this.#database.prepare(`
-      INSERT INTO simulator_devices (device_id, fill_percent, mode, incident_locked)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO simulator_devices (device_id, fill_percent, mode, incident_locked,
+                                     freeze_reason, mode_version, last_mode_command_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (device_id) DO UPDATE SET
-        fill_percent = excluded.fill_percent, mode = excluded.mode, incident_locked = excluded.incident_locked
+        fill_percent = excluded.fill_percent, mode = excluded.mode, incident_locked = excluded.incident_locked,
+        freeze_reason = excluded.freeze_reason, mode_version = excluded.mode_version,
+        last_mode_command_id = excluded.last_mode_command_id
     `);
     this.#readCommandResult = this.#database.prepare(`
-      SELECT command_id AS commandId, status, reason
+      SELECT command_id AS commandId, status, reason, mode_state AS modeState
       FROM simulator_command_results WHERE device_id = ? AND command_id = ?
     `);
     this.#insertCommandResult = this.#database.prepare(`
-      INSERT INTO simulator_command_results (device_id, command_id, status, reason)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO simulator_command_results (device_id, command_id, status, reason, mode_state)
+      VALUES (?, ?, ?, ?, ?)
     `);
   }
 
@@ -98,8 +105,18 @@ export class EventQueue {
           CHECK ((status = 'failed') = (reason IS NOT NULL)),
           PRIMARY KEY (device_id, command_id)
         );
-        COMMIT;
       `);
+      // NULL distinguishes a pre-versioning device from a bootstrapped version zero.
+      const columns = this.#database.prepare('PRAGMA table_info(simulator_devices)').all();
+      if (!columns.some(column => column.name === 'mode_version')) {
+        this.#database.exec(`
+          ALTER TABLE simulator_devices ADD COLUMN freeze_reason TEXT;
+          ALTER TABLE simulator_devices ADD COLUMN mode_version INTEGER;
+          ALTER TABLE simulator_devices ADD COLUMN last_mode_command_id TEXT;
+          ALTER TABLE simulator_command_results ADD COLUMN mode_state TEXT;
+        `);
+      }
+      this.#database.exec('COMMIT');
     } catch (error) {
       if (this.#database.isTransaction) this.#database.exec('ROLLBACK');
       this.#database.close();
@@ -120,22 +137,28 @@ export class EventQueue {
     const result = this.#readCommandResult.get(deviceId, commandId);
     if (!result) return undefined;
 
-    const { reason, ...ack } = result;
-    return reason === null ? ack : { ...ack, reason };
+    const { reason, modeState, ...ack } = result;
+    if (modeState) return { ...ack, modeState: JSON.parse(modeState) };
+    if (reason === null) return ack;
+    return reason.startsWith(codePrefix)
+      ? { ...ack, reasonCode: reason.slice(codePrefix.length) }
+      : { ...ack, reason };
   }
 
   recordTransition(deviceId, { state, eventTypeId, commandResult }) {
     this.#database.exec('BEGIN IMMEDIATE');
     try {
       if (state) {
-        this.#writeDeviceState.run(deviceId, state.fillPercent, state.mode, Number(state.incidentLocked));
+        this.#writeDeviceState.run(deviceId, state.fillPercent, state.mode, Number(state.incidentLocked),
+          state.freezeReason, state.modeVersion, state.lastModeCommandId);
       }
       if (eventTypeId !== undefined) {
         this.enqueue({ deviceId, eventId: randomUUID(), typeId: eventTypeId, occurredAt: new Date().toISOString() });
       }
       if (commandResult) {
-        const { commandId, status, reason } = commandResult;
-        this.#insertCommandResult.run(deviceId, commandId, status, reason ?? null);
+        const { commandId, status, reasonCode, reason } = commandResult;
+        this.#insertCommandResult.run(deviceId, commandId, status, reasonCode ? codePrefix + reasonCode : reason ?? null,
+          commandResult.modeState ? JSON.stringify(commandResult.modeState) : null);
       }
       this.#database.exec('COMMIT');
     } catch (error) {

@@ -18,19 +18,19 @@ const profiles = [
 ];
 
 const backendDevicesUrl = process.env.BACKEND_DEVICES_URL;
-const missingDevices = profiles.filter(({ id }) => !eventQueue.readDeviceState(id));
-if (backendDevicesUrl && missingDevices.length > 0) {
-  const response = await fetch(backendDevicesUrl, { signal: AbortSignal.timeout(5_000) });
-  if (!response.ok) throw new Error(`Could not load confirmed device modes: HTTP ${response.status}`);
-
-  const confirmedDevices = await response.json();
-  if (!Array.isArray(confirmedDevices)) throw new Error('Expected a list of confirmed devices');
-
-  for (const profile of missingDevices) {
-    const mode = confirmedDevices.find((device) => device?.id === profile.id)?.mode;
-    if (mode !== 'active' && mode !== 'maintenance') throw new Error(`No confirmed mode for ${profile.id}`);
-    profile.initialMode = mode;
+for (const profile of profiles) {
+  if (!backendDevicesUrl || eventQueue.readDeviceState(profile.id)?.modeVersion != null) continue;
+  const response = await fetch(`${backendDevicesUrl}/${profile.id}`, { signal: AbortSignal.timeout(5_000) });
+  if (!response.ok) throw new Error(`Could not load mode for ${profile.id}: HTTP ${response.status}`);
+  const detail = await response.json();
+  const { mode, freezeReason, modeVersion, lastModeCommandId } = detail;
+  if (detail.id !== profile.id || !['active', 'maintenance'].includes(mode) ||
+      !(freezeReason === null || (mode === 'maintenance' && freezeReason === 'waitingForReturo')) ||
+      !(modeVersion === null || (Number.isSafeInteger(modeVersion) && modeVersion >= 0)) ||
+      (modeVersion > 0 ? typeof lastModeCommandId !== 'string' : lastModeCommandId !== null)) {
+    throw new Error(`Invalid device state for ${profile.id}`);
   }
+  profile.bootstrap = { mode, freezeReason, modeVersion, lastModeCommandId };
 }
 
 const devices = profiles.map((profile) => new DeviceSimulator(profile.id, profile, eventQueue));

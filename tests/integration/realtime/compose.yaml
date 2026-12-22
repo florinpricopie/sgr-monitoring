@@ -1,0 +1,20 @@
+services:
+  sqs-init:
+    depends_on:
+      floci:
+        condition: service_healthy
+
+  backend:
+    ports: !reset []
+
+  websocket:
+    ports: !reset []
+
+  verify:
+    build: ./lambdas/realtime
+    command: ["node", "verify.mjs"]
+    volumes:
+      - ./tests/integration/realtime/verify.mjs:/app/verify.mjs:ro
+    depends_on:
+      backend:
+        condition: service_healthy

@@ -1,0 +1,32 @@
+# Optional local producer. The default stack keeps SQS disabled.
+x-local-aws: &local-aws
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_ENDPOINT_URL_SQS: http://floci:4566
+
+services:
+  floci:
+    image: floci/floci:2.7.0
+
+  sqs-init:
+    build: ./backend
+    depends_on:
+      - floci
+    environment: *local-aws
+    command:
+      - node
+      - --input-type=module
+      - -e
+      - |
+        import { SQS } from '@aws-sdk/client-sqs';
+        const sqs = new SQS();
+        console.log(await sqs.createQueue({ QueueName: 'changes' }));
+
+  backend:
+    environment:
+      <<: *local-aws
+      DEVICE_CHANGES_QUEUE_URL: http://floci:4566/000000000000/changes
+    depends_on:
+      sqs-init:
+        condition: service_completed_successfully

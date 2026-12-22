@@ -1,0 +1,265 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(17rem, 2fr);
+  align-items: start;
+  gap: 1rem;
+  max-width: 76rem;
+}
+
+.devices {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.device,
+.message,
+.inbox {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--surface);
+}
+
+.device {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  column-gap: 1rem;
+}
+
+.identity,
+.deviceStatus {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+  min-width: 0;
+}
+
+.identity h2,
+.inbox h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.125rem;
+}
+
+.deviceId,
+.caption,
+.message {
+  color: var(--muted);
+}
+
+.deviceId {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.caption {
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.875rem;
+}
+
+.action,
+.secondaryAction {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.secondaryAction {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.action:not(:disabled):hover {
+  background: #174e37;
+}
+
+.secondaryAction:not(:disabled):hover {
+  background: var(--accent-background);
+}
+
+.action:disabled,
+.secondaryAction:disabled {
+  background: #edf2ed;
+  color: var(--muted);
+  cursor: default;
+}
+
+.feedback {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.actions:empty {
+  display: none;
+}
+
+.feedback p {
+  margin: 0.875rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.feedback span {
+  display: block;
+  margin-top: 0.25rem;
+  white-space: pre-wrap;
+}
+
+.applied {
+  color: var(--accent);
+}
+
+.failed {
+  color: #932a27;
+}
+
+.message {
+  max-width: 64rem;
+  margin: 0;
+}
+
+.message p {
+  margin-top: 0;
+}
+
+.inbox > p {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.letters {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.letter {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.letter summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.letter time {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.letter p {
+  margin-bottom: 0;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 58rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 40rem) {
+  .device {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .deviceStatus {
+    margin-top: 0.75rem;
+  }
+}
+
+.deviceLink {
+  composes: device;
+  min-height: 7rem;
+  color: inherit;
+  text-decoration: none;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
+.deviceLink:hover {
+  border-color: var(--accent);
+}
+
+.deviceLink > strong,
+.back {
+  color: var(--accent);
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 40rem) {
+  .deviceLink {
+    grid-template-columns: 1fr;
+    row-gap: 0.75rem;
+  }
+}
+
+.language {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.language select {
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+}
+
+.origin {
+  display: block;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.letter p {
+  margin-top: 0.375rem;
+}
+
+.original {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.original div {
+  padding: 0.75rem;
+  margin-top: 0.5rem;
+  border-left: 2px solid var(--border);
+}

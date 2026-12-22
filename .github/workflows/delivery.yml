@@ -1,0 +1,127 @@
+name: Verify demo archive
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ''
+      arch:
+        type: string
+        default: amd64
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+  RELEASE_ARCH: ${{ inputs.arch }}
+  DEMO: ${{ inputs.version && format('sgr-monitoring-{0}-linux-{1}.tar.gz', inputs.version, inputs.arch) || format('sgr-monitoring-demo-linux-amd64-{0}.tar.gz', github.sha) }}
+
+jobs:
+  package:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.repository.visibility == 'public' &&
+       (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' ||
+        (inputs.version != '' && github.ref_type == 'tag')))
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: sgr-monitoring-release
+    steps:
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Generate the demo build plan
+        run: |
+          docker compose build --print backend frontend simulator > ci-bake.json
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            jq --arg version "$RELEASE_VERSION" --arg sha "$GITHUB_SHA" '
+              .target[].labels += {
+                "org.opencontainers.image.source": "https://github.com/florinpricopie/sgr-monitoring",
+                "org.opencontainers.image.version": $version,
+                "org.opencontainers.image.revision": $sha
+              }' ci-bake.json > labeled.json
+            mv labeled.json ci-bake.json
+          fi
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: ci-bake.json
+          load: true
+          pull: true
+          set: |
+            *.platform=linux/${{ inputs.arch }}
+            backend.cache-from=type=gha,scope=demo-backend-${{ inputs.arch }}
+            backend.cache-to=type=gha,scope=demo-backend-${{ inputs.arch }},mode=max,ignore-error=true
+            frontend.cache-from=type=gha,scope=demo-frontend-${{ inputs.arch }}
+            frontend.cache-to=type=gha,scope=demo-frontend-${{ inputs.arch }},mode=max,ignore-error=true
+            simulator.cache-from=type=gha,scope=demo-simulator-${{ inputs.arch }}
+            simulator.cache-to=type=gha,scope=demo-simulator-${{ inputs.arch }},mode=max,ignore-error=true
+      - name: Install checksum-verified Trivy
+        working-directory: ${{ runner.temp }}
+        run: |
+          case "$RELEASE_ARCH" in
+            amd64) suffix=64bit; sha=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 ;;
+            arm64) suffix=ARM64; sha=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595 ;;
+            *) exit 1 ;;
+          esac
+          curl -fsSL --retry 3 -o trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-$suffix.tar.gz"
+          echo "$sha  trivy.tgz" | sha256sum --check
+          mkdir trivy-bin
+          tar -xzf trivy.tgz -C trivy-bin trivy
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+      - name: Scan the three local demo images
+        shell: bash
+        run: bash .github/scripts/scan-images.sh "$RUNNER_TEMP/scans" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload image reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: trivy-images-${{ inputs.arch }}
+          path: ${{ runner.temp }}/scans/*.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Export the scanned images
+        run: bash .github/scripts/package-demo.sh "$RUNNER_TEMP/$DEMO"
+      - name: Transfer archive to a clean runner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unverified-demo-${{ inputs.arch }}
+          path: ${{ runner.temp }}/${{ env.DEMO }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    needs: package
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 12
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unverified-demo-${{ inputs.arch }}
+          path: ${{ runner.temp }}
+      - name: Load archive and exercise HTTP, MQTT and telemetry
+        run: bash .github/scripts/verify-demo.sh "$RUNNER_TEMP/$DEMO"
+      - name: Transfer verified release archive
+        if: inputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified-linux-${{ inputs.arch }}
+          path: ${{ runner.temp }}/${{ env.DEMO }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload verified demo
+        if: inputs.version == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/${{ env.DEMO }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

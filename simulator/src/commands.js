@@ -45,5 +45,5 @@ export function parseCommand(payload) {
   if (expiresAt !== canonicalExpiry && expiresAt !== canonicalExpiry.replace('.000Z', 'Z')) return null;
 
   const parsed = { commandId: commandId.toLowerCase(), type, expiresAt: expiry.getTime() };
-  return type === 'setMode' ? { ...parsed, mode } : parsed;
+  return type === 'setMode' ? { ...parsed, mode, freezeReason: freezeReason ?? null } : parsed;
 }

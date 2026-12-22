@@ -1,0 +1,102 @@
+{
+  "app": {
+    "brand": "Monitorizare",
+    "nav": "Navigare principală",
+    "map": "Hartă",
+    "admin": "Administrare",
+    "demo": "Date simulate",
+    "language": "Limbă",
+    "manage": "Administrare aparate",
+    "points": "Puncte de returnare",
+    "mapTitle": "Puncte de returnare în Cluj-Napoca | Monitorizare SGR",
+    "adminTitle": "Administrare aparate | Monitorizare SGR",
+    "missing": "Pagina nu a fost găsită."
+  },
+  "map": {
+    "loading": "Se încarcă harta…",
+    "label": "Harta punctelor de returnare",
+    "zoomIn": "Mărește harta",
+    "zoomOut": "Micșorează harta"
+  },
+  "devices": {
+    "title": "Aparate",
+    "loading": "Se încarcă aparatele…",
+    "error": "Aparatele nu au putut fi încărcate.",
+    "retry": "Reîncearcă",
+    "empty": "Niciun aparat disponibil.",
+    "available": "Disponibil",
+    "pending": "Stare în așteptare",
+    "stopped": "Colectare oprită",
+    "full": "Plin",
+    "waiting": "Așteaptă RetuRO",
+    "incident": "Suspiciune de manipulare",
+    "maintenance": "În mentenanță",
+    "active": "Activ"
+  },
+  "reading": {
+    "empty": "Încă nu există măsurători.",
+    "fill": "Umplere",
+    "time": "Ora",
+    "stale": "Date vechi",
+    "pending": "În așteptarea primei măsurători"
+  },
+  "admin": {
+    "details": "Detalii și comenzi →",
+    "back": "← Toate aparatele",
+    "loading": "Se încarcă aparatul…",
+    "error": "Aparatul nu a putut fi încărcat."
+  },
+  "actions": {
+    "freeze": "Suspendă colectarea",
+    "unfreeze": "Reia colectarea",
+    "wait": "Suspendă colectarea · Așteaptă RetuRO",
+    "bag": "Sac schimbat",
+    "simulate": "Simulează deschiderea ușii",
+    "confirm": "Confirmă verificarea"
+  },
+  "commands": {
+    "setMode": "Schimbare mod",
+    "replaceBag": "Schimbare sac",
+    "simulateDoorOpen": "Simulare deschidere ușă",
+    "resolveIncident": "Confirmare verificare",
+    "pending": "În așteptare",
+    "applied": "Aplicată",
+    "failed": "Eșuată",
+    "expired": "Expirată",
+    "reconciled": "Confirmarea nu a sosit la timp. Aparatul a raportat prin telemetrie că a aplicat această comandă.",
+    "latest": "Ultima comandă",
+    "sending": "Se trimite comanda…",
+    "pollError": "Starea comenzii este momentan indisponibilă. Reîncercăm automat.",
+    "submitError": "Trimiterea comenzii nu a putut fi confirmată. Reîncearcă.",
+    "superseded": "Există o comandă mai nouă. Rezultatul comenzii urmărite nu mai este afișat.",
+    "unavailable": "Comanda nu mai este disponibilă."
+  },
+  "events": {
+    "title": "Evenimente recente",
+    "empty": "Nu sunt evenimente înregistrate.",
+    "full": "Aparat plin",
+    "unknown": "Eveniment {{id}}"
+  },
+  "inbox": {
+    "title": "E-mailuri simulate",
+    "error": "Mesajele nu au putut fi actualizate. Reîncercăm automat.",
+    "empty": "Încă nu sunt e-mailuri pentru incidente.",
+    "language": "Limba e-mailurilor viitoare",
+    "saving": "Se salvează…",
+    "saveError": "Nu am putut salva limba. Încearcă din nou.",
+    "translated": "Traducere din {{language}}",
+    "viewOriginal": "Vezi originalul ({{language}})",
+    "original": "Original ({{language}})"
+  },
+  "errors": {
+    "COMMAND_EXPIRED": "Comanda a expirat înainte de aplicare.",
+    "FILL_THRESHOLD_NOT_REACHED": "Aparatul nu a ajuns la pragul de umplere.",
+    "DEVICE_NOT_ACCEPTING": "Simularea cere un aparat care acceptă ambalaje.",
+    "NO_OPEN_INCIDENT": "Aparatul nu are un incident deschis.",
+    "UNKNOWN_COMMAND": "Comandă necunoscută.",
+    "INVALID_COMMAND": "Comandă invalidă.",
+    "DEVICE_NOT_FOUND": "Aparatul nu a fost găsit.",
+    "COMMAND_NOT_FOUND": "Comanda nu a fost găsită.",
+    "COMMAND_PENDING": "Există deja o comandă în așteptare."
+  }
+}

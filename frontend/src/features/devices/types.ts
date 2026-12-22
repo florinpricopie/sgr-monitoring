@@ -1,20 +1,10 @@
-export interface DeviceReading {
-  readingId: string;
-  fillPercent: number;
-  measuredAt: string;
-  incidentLocked: boolean;
-}
+import type { z } from 'zod';
+import type { detailSchema, deviceSchema } from './model/deviceSchema';
 
-export interface Device {
-  id: string;
-  locationName: string;
-  latitude: number;
-  longitude: number;
-  mode: string;
-  modeName: string;
-  freezeReason: 'waitingForReturo' | null;
-  latestReading: DeviceReading | null;
-}
+export type Device = z.infer<typeof deviceSchema>;
+export type DeviceDetail = z.infer<typeof detailSchema>;
+export type DeviceReading = NonNullable<Device['latestReading']>;
+export type DeviceNotification = DeviceDetail['notifications'][number];
 
 export type DevicesState =
   | { status: 'loading' }

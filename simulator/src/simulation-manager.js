@@ -10,11 +10,11 @@ export function createSimulationManager(client, devices, eventQueue) {
   const pendingReadings = new Set();
   let pendingResults = 0;
 
-  function publishReading({ id, fillPercent, incidentLocked }, measuredAt) {
+  function publishReading({ id, fillPercent, incidentLocked, modeState }, measuredAt) {
     // Keep at most one unacknowledged sample per device, including during reconnects.
     if (!client.connected || pendingReadings.has(id)) return;
 
-    const reading = { readingId: randomUUID(), fillPercent, incidentLocked, measuredAt };
+    const reading = { readingId: randomUUID(), fillPercent, incidentLocked, measuredAt, modeState };
     pendingReadings.add(id);
     client.publish(`sgr/devices/${id}/telemetry`, JSON.stringify(reading), { qos: 1 }, (error) => {
       pendingReadings.delete(id);

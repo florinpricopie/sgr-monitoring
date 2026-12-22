@@ -1,68 +1,77 @@
 # SGR Monitoring
 
-SGR Monitoring is a local demo of Romania's deposit-return system. It simulates three return machines at fictional locations in Cluj-Napoca. The public map shows which machines are accepting containers. The operator console lets you pause collection, confirm bag changes, and handle incidents.
+[![CI](https://github.com/florinpricopie/sgr-monitoring/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/florinpricopie/sgr-monitoring/actions/workflows/ci.yml)
 
-## Run locally
+Find a return machine that still accepts containers, then switch to the operator console to see why another one stopped. This local demo of Romania’s deposit-return system (SGR) simulates three machines at fictional locations in Cluj-Napoca.
 
-Install Docker with Compose, then run this from the repository root.
-
-```sh
-docker compose up --build -d
-```
-
-| View | Address |
-| --- | --- |
-| Public map | [localhost:8080](http://localhost:8080/) |
-| Operator console | [localhost:8080/admin](http://localhost:8080/admin) |
-| Device API | [localhost:3000/devices](http://localhost:3000/devices) |
-
-The backend loads the demo devices and the simulator publishes readings. The map uses OpenStreetMap tiles and needs an internet connection. Run `docker compose down` to stop the stack. Docker volumes retain the demo state between runs.
-
-## Try the demo
-
-Open the map and operator console side by side. The interface uses Romanian labels. Wait for **Aplicată** (Applied) after each action. On a fresh run, the first two machines fill within about 40 seconds.
-
-1. **Change a full bag on `sgr-01`.** When the device shows **Plin** (Full), select **Sac schimbat** (Bag changed) to empty it and resume collection.
-2. **Hold `sgr-02` for RetuRO.** Once full, select **Freeze · Așteaptă RetuRO**, then **Sac schimbat**. The device stays paused until you select **Unfreeze**.
-3. **Handle an incident on `sgr-03`.** If the device is full, change its bag first. While it is accepting containers, select **Simulează deschiderea ușii** (Simulate door opening). Check the notification in **E-mailuri simulate** (Simulated emails), then select **Confirmă verificarea** (Confirm inspection) to resume collection.
-4. **Simulate an outage.** Run `docker compose stop simulator`, then select **Freeze** on an active device. The console shows **Expirată** (Expired) after 10 seconds. The map shows **Date vechi** (Stale data) once the last reading is 20 seconds old. Run `docker compose start simulator` to resume updates.
-
-## Development
-
-Use Node.js 24 and run these commands from the repository root. The PostgreSQL integration tests use Docker.
-
-```sh
-npm --prefix backend ci
-npm --prefix backend test
-npm --prefix backend run test:integration
-npm --prefix frontend ci
-npm --prefix frontend test
-npm --prefix frontend run build
-```
-
-- [Architecture](docs/architecture.md) covers the services, data flow, and storage.
-- [Device protocol](docs/device-protocol.md) documents the HTTP API and MQTT messages.
-
-## CI/CD
-
-In public GitHub repositories, [GitHub Actions](.github/workflows/ci.yml) runs the checks on pull requests and pushes to `main`. Successful pushes to `main` also produce a Linux x86-64 Docker demo archive, available in the workflow run's **Artifacts** section for seven days.
-
-Download the archive to an empty directory, then run these commands there.
-
-```sh
-tar -xzf sgr-monitoring-demo-linux-amd64-*.tar.gz
-docker image load --input images.tar
-docker compose up --no-build -d
-```
+[Quick start](#quick-start) · [Try the demo](#try-the-demo) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Changelog](CHANGELOG.md)
 
 ## Screenshots
 
-![Public map showing three simulated return machines in Cluj-Napoca](docs/screenshots/public-map.png)
+![Cluj-Napoca map with one available machine, one full bag and one suspected tampering incident](docs/screenshots/public-map.png)
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-[View the operator console screenshot](docs/screenshots/operator-console.png).
+| [Operator list](docs/screenshots/operator-list.png) | [Incident details](docs/screenshots/operator-console.png) |
+| --- | --- |
+| ![All three machines with current fill levels and collection status](docs/screenshots/operator-list.png) | ![Service door incident, simulated email and inspection action](docs/screenshots/operator-console.png) |
+
+## Key features
+
+- Track fill levels, reading times and the reasons collection stopped.
+- Pause collection for a pickup, replace a full bag or investigate a service-door incident.
+- Switch between Romanian and English. Choose the language of future simulated emails separately for each machine.
+- Follow a command through confirmation, failure or expiry, even after reloading the operator page.
+
+## Architecture
+
+The browser reads device state and sends operator commands over HTTP. The backend exchanges telemetry, commands and events with the simulator over MQTT. The default UI polls every two seconds.
+
+The [optional realtime stack](docs/realtime.md) uses a PostgreSQL outbox and locally emulated AWS services to push changes over WebSockets. The UI resumes polling during disconnects.
+
+## Quick start
+
+For a tagged version, see [running a prebuilt release](docs/releases.md). To build from source with Docker and Compose, run this from the repository root.
+
+```sh
+docker compose up --build -d --wait
+```
+
+Open the [map](http://localhost:8080/) and [operator console](http://localhost:8080/admin) side by side. Select **EN** in each view for the labels below. The UI defaults to Romanian. The [device catalog](http://localhost:3000/devices) returns JSON. OpenStreetMap tiles need internet access.
+
+The backend applies migrations and loads the demo machines. The simulator reports every five seconds. Stop with `docker compose down`. Docker volumes retain machine state, history and queued events between runs.
+
+## Try the demo
+
+In **Administration**, select **Details and commands** for a machine. Wait for **Applied** after each successful command. Use **All devices** to return to the list. Fill times assume fresh volumes.
+
+1. **Replace a bag on `sgr-01`.** After about 30 seconds the fill level exceeds 95%. Select **Bag replaced** and watch collection resume on the map.
+2. **Wait for pickup on `sgr-02`.** Once full (about 40 seconds from startup), select **Freeze · Waiting for RetuRO**, then **Bag replaced**. The bag empties but the machine stays paused until you select **Unfreeze**.
+3. **Investigate an incident on `sgr-03`.** If full, replace the bag first. Select **Română** under **Language for future emails**, then **Simulate door opening** while the machine is available. Open the message in **Simulated emails** to compare the English translation with the original. Select **Confirm inspection** to clear the incident.
+4. **Watch an outage.** On an available machine with a fresh reading, run `docker compose stop simulator` and immediately select **Freeze**. The command expires after ten seconds. The map marks the reading **Stale data** at 20 seconds. Run `docker compose start simulator` to resume reporting.
+
+## Technology stack
+
+| Component | Technologies |
+| --- | --- |
+| Map and console | React, TypeScript, Leaflet, Nginx |
+| API and messaging | NestJS, PostgreSQL, Mosquitto |
+| Simulated machines | Node.js, SQLite |
+| Optional local delivery | Floci emulating SQS, Lambda, DynamoDB and API Gateway |
+
+## Documentation
+
+- [System architecture](docs/architecture.md) and [design decisions](docs/architecture.md#architectural-decisions)
+- [HTTP API](docs/api.md) and [MQTT device protocol](docs/device-protocol.md)
+- [WebSocket setup and recovery](docs/realtime.md)
+- [Tests, CI and packaged demo](docs/testing.md)
+
+## Scope and limitations
+
+Run this proof of concept on a trusted local machine. The API has no authentication. Anyone with access can submit commands and read simulated emails. Use a single backend instance. The optional realtime setup requires Docker socket access for Lambda containers and works without an AWS account.
+
+An expired command means the backend received no valid result in time. The machine may still have applied it. The next valid mode report corrects the map and the console explains a matching expired command. Until the machine reconnects, its displayed mode can lag behind. See [device state reconciliation](docs/decisions/007-device-state-reconciliation.md).
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)

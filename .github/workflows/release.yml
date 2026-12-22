@@ -1,0 +1,146 @@
+name: Versioned release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version to rehearse without publishing
+        required: true
+        default: v0.0.0
+        type: string
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.repository == 'florinpricopie/sgr-monitoring' &&
+       github.event.repository.visibility == 'public' && github.ref_type == 'tag' &&
+       !github.event.deleted && !github.event.forced)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: validate
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            REQUESTED=$GITHUB_REF_NAME
+            git merge-base --is-ancestor HEAD origin/main
+          fi
+          version=$(bash .github/scripts/release-version.sh "$REQUESTED")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: prepare
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_check: true
+
+  build:
+    needs: [prepare, checks]
+    if: needs.checks.outputs.summary == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    uses: ./.github/workflows/delivery.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      arch: ${{ matrix.arch }}
+
+  assemble:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: verified-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Assemble Compose bundle, checksums and release notes
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          bash .github/scripts/release-assets.sh "$VERSION" dist
+          cat dist/RELEASE.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-${{ needs.prepare.outputs.version }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-images:
+    needs: [prepare, assemble]
+    if: &publish >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      github.repository == 'florinpricopie/sgr-monitoring' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref_name == needs.prepare.outputs.version
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - &download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-${{ needs.prepare.outputs.version }}
+          path: dist
+      - name: Publish verified images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish-release.sh images dist
+
+  verify-pulls:
+    needs: [prepare, publish-images]
+    if: *publish
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - *checkout
+      - name: Check anonymous access to both platforms
+        run: bash .github/scripts/verify-pulls.sh "$GITHUB_REF_NAME"
+
+  publish-release:
+    needs: [prepare, verify-pulls]
+    if: *publish
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *download
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish-release.sh release dist

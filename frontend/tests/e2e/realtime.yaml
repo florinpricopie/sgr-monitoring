@@ -1,0 +1,9 @@
+services:
+  sqs-init:
+    depends_on:
+      floci:
+        condition: service_healthy
+
+  websocket:
+    ports: !override
+      - "127.0.0.1::80"

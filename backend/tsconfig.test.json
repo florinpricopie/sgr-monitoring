@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "lib": ["ES2024", "DOM", "ESNext.Disposable"],
+    "outDir": ".test-build",
+    "noEmitOnError": true
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}

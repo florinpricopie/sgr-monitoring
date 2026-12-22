@@ -5,14 +5,19 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
-    "test": "npm run build && node --test test/*.test.cjs",
-    "test:integration": "npm run build && node --test test/integration/*.test.cjs"
+    "test": "npm run test:build && node --test \".test-build/test/features/**/*.test.js\" \".test-build/test/shared/**/*.test.js\" \".test-build/test/infrastructure/**/*.test.js\" .test-build/test/architecture/features.test.js",
+    "test:integration": "npm run test:build && node --test --test-concurrency=3 \".test-build/test/**/*.it.js\"",
+    "test:coverage": "npm run test:build && node --experimental-test-coverage --test-coverage-lines=70 --test-coverage-branches=70 --test-coverage-functions=55 --test-coverage-include=\".test-build/src/**/*.js\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage.lcov --test \".test-build/test/features/**/*.test.js\" \".test-build/test/shared/**/*.test.js\" \".test-build/test/infrastructure/**/*.test.js\" .test-build/test/architecture/features.test.js",
+    "test:build": "node -e \"require('node:fs').rmSync('.test-build/test', { recursive: true, force: true })\" && tsc -p tsconfig.test.json",
+    "test:architecture": "npm run test:build && node --test \".test-build/test/architecture/*.test.js\"",
+    "test:compatibility": "npm run test:build && node --test \".test-build/test/compatibility/*.test.js\""
   },
   "dependencies": {
+    "@aws-sdk/client-sqs": "^3.1194.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",
     "@nestjs/platform-express": "^11.2.12",
-    "mqtt": "^5.17.0",
+    "mqtt": "^5.18.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"

@@ -7,7 +7,6 @@ import { PostgresDeviceRepository } from '../../../../src/features/devices/infra
 import { CommandTransactions } from '../../../../src/infrastructure/database/command-transactions';
 import { PostgresCommandRepository } from '../../../../src/features/commands/infrastructure/postgres-command.repository';
 import { PostgresOwnerLanguageWriter } from '../../../../src/features/devices/infrastructure/postgres-owner-language.writer';
-import { PostgresDeviceReadUnitOfWork } from '../../../../src/features/devices/infrastructure/postgres-device-read-unit-of-work';
 import { RecordDeviceEventHandler } from '../../../../src/features/events/application/record/record-device-event.handler';
 import { PostgresEventUnitOfWork } from '../../../../src/features/events/infrastructure/postgres-event-unit-of-work';
 import { created, createDatabase, outbox, moveDeadlineToNow } from '../../../support/persistence';
@@ -15,9 +14,9 @@ import { created, createDatabase, outbox, moveDeadlineToNow } from '../../../sup
 export async function devicesFixture(t: TestContext) {
   const database = await createDatabase(t);
   const relay = outbox(database);
-  const snapshots = new PostgresDeviceReadUnitOfWork(database);
-  const catalog = new GetDevicesHandler(new PostgresDeviceRepository(database));
-  const details = new GetDeviceDetailHandler(snapshots);
+  const repository = new PostgresDeviceRepository(database);
+  const catalog = new GetDevicesHandler(repository);
+  const details = new GetDeviceDetailHandler(repository);
   const updateLanguage = new UpdateOwnerLanguageHandler(new PostgresOwnerLanguageWriter(relay));
 
   async function overdueCommand(deviceId: string) {
@@ -37,5 +36,5 @@ export async function devicesFixture(t: TestContext) {
     }
   }
 
-  return { database, catalog, details, updateLanguage, snapshots, overdueCommand, recordIncidents };
+  return { database, catalog, details, updateLanguage, overdueCommand, recordIncidents };
 }

@@ -10,7 +10,7 @@ test.each(['pending', 'applied', 'expired'] as const)('preserves the tracked %s 
 test('only the tracked command can report its failure', () => {
   const command = createCommand({ status: 'failed', failureReason: 'offline' });
   const { commandId } = command;
-  expect(reconcileCommand(commandId, command)).toEqual({ status: 'failed', commandId, reason: 'offline' });
+  expect(reconcileCommand(commandId, command)).toEqual({ status: 'failed', commandId, reasonCode: null, reason: 'offline' });
   expect(reconcileCommand('other', command)).toEqual({ status: 'superseded' });
   expect(reconcileCommand(commandId, null)).toEqual({ status: 'unavailable' });
 });

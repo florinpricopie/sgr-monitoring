@@ -51,6 +51,7 @@ test('mode ordering survives retries, telemetry before confirmation and legacy r
   assert.equal(current.mode, 'active');
   assert.equal(current.modeVersion, 2);
   assert.equal(current.lastModeCommandId, resume.commandId);
+  assert.ok(previous.version !== undefined);
   assert.equal(current.version, previous.version + 3);
 });
 
@@ -98,6 +99,7 @@ test('an expired Unfreeze reconciles once with its reading and outbox snapshot, 
   assert.equal(after.freezeReason, null);
   assert.equal(after.modeVersion, 5);
   assert.equal(after.latestCommand?.status, 'expired');
+  assert.ok(before.version !== undefined);
   assert.equal(after.version, before.version + 1);
   assert.deepEqual(await changes(database), [...events, 'sgr-02:summary']);
   const { rows } = await database.query("SELECT summary FROM device_change_outbox WHERE summary->>'version' = $1", [String(after.version)]);

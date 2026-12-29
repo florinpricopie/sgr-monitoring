@@ -1,10 +1,10 @@
 import { useLocale } from '../../../shared/i18n';
-import { getDeviceStatus, type Device } from '../../devices';
+import { getDeviceStatus, type DeviceCore } from '../../devices';
 import type { CommandRequest } from '../model/commandRequest';
 import styles from '../styles/AdminPage.module.css';
 
 type Props = {
-  device: Device;
+  device: DeviceCore;
   isBusy: boolean;
   send: (request: CommandRequest) => Promise<void>;
 };

@@ -5,7 +5,7 @@ import { App } from '../../../src/app/App';
 import { changeLanguage, savedLanguage } from '../../../src/shared/i18n';
 import { createCommand } from '../../support/commands';
 import { createDetail, createReading } from '../../support/devices';
-import { mockFetch } from '../../support/http';
+import { deviceResponse, mockFetch } from '../../support/http';
 
 const fetchMock = mockFetch();
 
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 test('switches the current device in place, including numbers, actions and document metadata', async () => {
-  fetchMock.mockResolvedValueOnce(Response.json(createDetail({
+  fetchMock.mockResolvedValueOnce(deviceResponse(createDetail({
     latestReading: createReading({ fillPercent: 42.5 }),
   })));
   render(<MemoryRouter initialEntries={['/admin/devices/sgr-01']}><App /></MemoryRouter>);
@@ -51,7 +51,7 @@ test('defaults to Romanian for unknown preferences and allows switching with sto
 });
 
 test('translates a failed command and a rejected submission without resending the request', async () => {
-  fetchMock.mockResolvedValueOnce(Response.json(createDetail({
+  fetchMock.mockResolvedValueOnce(deviceResponse(createDetail({
     latestReading: createReading(),
     latestCommand: createCommand({ status: 'failed', type: 'resolveIncident', reasonCode: 'NO_OPEN_INCIDENT',
       failureReason: 'Legacy message' }),
@@ -68,8 +68,8 @@ test('translates a failed command and a rejected submission without resending th
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
-test('shows a translated 404 on a missing device page', async () => {
-  fetchMock.mockResolvedValueOnce(Response.json({ code: 'DEVICE_NOT_FOUND' }, { status: 404 }));
+test('translates the GraphQL DEVICE_NOT_FOUND error on a missing device page', async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ data: { device: null }, errors: [{ extensions: { code: 'DEVICE_NOT_FOUND' } }] }));
   render(<MemoryRouter initialEntries={['/admin/devices/missing']}><App /></MemoryRouter>);
   expect(await screen.findByText('Aparatul nu a fost găsit.')).toBeTruthy();
 });
@@ -83,10 +83,10 @@ test('saves the owner preference separately from the UI and keeps the original e
       translation: { language: 'en', subject: 'Device incident', body: 'Inspect the device.' },
     }],
   });
-  fetchMock.mockResolvedValueOnce(Response.json(detail))
+  fetchMock.mockResolvedValueOnce(deviceResponse(detail))
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce(Response.json({ ownerLanguage: 'en' }))
-    .mockResolvedValueOnce(Response.json({ ...detail, ownerLanguage: 'en' }));
+    .mockResolvedValueOnce(deviceResponse({ ...detail, ownerLanguage: 'en' }));
   render(<MemoryRouter initialEntries={['/admin/devices/sgr-01']}><App /></MemoryRouter>);
   const select = await screen.findByRole<HTMLSelectElement>('combobox');
   fireEvent.change(select, { target: { value: 'en' } });

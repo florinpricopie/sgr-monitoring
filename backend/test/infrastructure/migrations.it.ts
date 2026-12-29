@@ -79,6 +79,7 @@ test('migration preserves historical email text and defaults owners to Romanian'
   await database.onModuleInit();
   const detail = await getDetail(database, 'sgr-03');
   assert.equal(detail.ownerLanguage, 'ro');
+  assert.ok(detail.notifications);
   const [email] = detail.notifications;
   assert.equal(email.language, 'ro');
   assert.equal(email.translation, null);

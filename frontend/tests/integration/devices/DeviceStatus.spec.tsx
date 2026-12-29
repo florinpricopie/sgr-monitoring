@@ -31,7 +31,6 @@ test('shows all reasons when multiple conditions stop collection', () => {
   render(<DeviceStatus device={{
     ...device,
     mode: 'maintenance',
-    modeName: 'Freeze',
     freezeReason: 'waitingForReturo',
     latestReading: { ...reading, fillPercent: 100, incidentLocked: true },
   }} />);

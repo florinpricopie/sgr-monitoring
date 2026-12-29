@@ -1,3 +1,5 @@
+import { notificationSelect } from '../../../infrastructure/database/read-projections';
+import { historyLimit } from '../../../shared/domain/history';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../infrastructure/database/database.service';
 import type { DeviceNotification } from '../../../shared/domain/device-notification';
@@ -9,11 +11,9 @@ export class PostgresNotificationRepository implements NotificationRepository {
 
   async list(): Promise<DeviceNotification[]> {
     const { rows } = await this.database.query<DeviceNotification>(`
-      SELECT event_id AS "eventId", device_id AS "deviceId", recipient, subject, body, language, translation,
-             to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "occurredAt"
-      FROM simulated_device_emails
+      ${notificationSelect}
       ORDER BY occurred_at DESC, device_id, event_id
-      LIMIT 25
+      LIMIT ${historyLimit}
     `);
     return rows;
   }

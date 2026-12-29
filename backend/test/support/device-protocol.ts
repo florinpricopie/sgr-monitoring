@@ -1,3 +1,4 @@
+import { commandFields, fullDetail, mailFields } from '../baseline/detail-queries';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -63,7 +64,20 @@ async function startProtocol(t: TestContext) {
     return JSON.parse(queue.shift()!);
   }
 
-  return { app, request, device, receive };
+  async function graphql(query: string, variables = {}) {
+    const result = await request('/graphql', 200, { query, variables });
+    assert.equal(result.errors, undefined);
+    return result.data;
+  }
+
+  const readDetail = async (id: string) => (await graphql(fullDetail.query, { id })).device;
+  const readInbox = async () => (await graphql(`{ notifications { ${mailFields} } }`)).notifications;
+  const readStatus = async (deviceId: string, id: string) => (await graphql(
+    `query Status($device: ID!, $id: ID!) { command(deviceId: $device, commandId: $id) { ${commandFields} } }`,
+    { device: deviceId, id },
+  )).command;
+
+  return { app, request, device, receive, graphql, readDetail, readInbox, readStatus };
 }
 
 export { startProtocol, commands, acknowledgments };

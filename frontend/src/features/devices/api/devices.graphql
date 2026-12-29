@@ -1,0 +1,57 @@
+query DeviceCatalog($after: String) {
+  devicesConnection(first: 100, after: $after) {
+    nodes {
+      ...DeviceCore
+      latitude
+      longitude
+      version
+      latestReading { measuredAt }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+query DeviceDetail($id: ID!) {
+  device(id: $id) {
+    ...StatusFields
+    ...HistoryFields
+  }
+}
+
+query DeviceStatus($id: ID!) {
+  device(id: $id) {
+    ...StatusFields
+  }
+}
+
+query DeviceHistory($id: ID!) {
+  device(id: $id) {
+    ...HistoryFields
+  }
+}
+
+fragment DeviceCore on Device {
+  id
+  locationName
+  mode
+  freezeReason
+  latestReading { fillPercent incidentLocked }
+}
+
+fragment StatusFields on Device {
+  ...DeviceCore
+  ownerLanguage
+  lastModeCommandId
+  historyRevision
+  latestCommand { commandId type status expiresAt failureReason reasonCode }
+}
+
+fragment HistoryFields on Device {
+  id
+  historyRevision
+  events { eventId typeId occurredAt }
+  notifications {
+    deviceId eventId recipient occurredAt language subject body
+    translation { language subject body }
+  }
+}

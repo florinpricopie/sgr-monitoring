@@ -73,6 +73,19 @@ export class DatabaseService implements OnModuleInit, OnApplicationShutdown {
     }
   }
 
+  async checkReadiness(): Promise<void> {
+    // Resolve the read model and bootstrap columns without scanning device data.
+    const probe = {
+      text: `SELECT s.id, s.mode, s."freezeReason", d.mode_version, d.last_mode_command_id,
+                    d.owner_language, c.id, e.event_id, m.translation, o.id
+             FROM device_summaries s, devices d, device_commands c, device_events e,
+                  simulated_device_emails m, device_change_outbox o
+             LIMIT 0`,
+      query_timeout: 1500,
+    };
+    await this.pool.query(probe);
+  }
+
   async onModuleInit(): Promise<void> {
     await this.transaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext('sgr-monitoring-poc:migrations'))");

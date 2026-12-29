@@ -23,8 +23,8 @@ test('only an actual language change invalidates device detail', async t => {
   assert.deepEqual(await changes(database), []);
   await save('en');
   assert.equal((await save('en')).kind, 'saved');
-  assert.equal((await details.execute({ deviceId }))?.ownerLanguage, 'en');
-  assert.equal((await details.execute({ deviceId: 'sgr-01' }))?.ownerLanguage, 'ro');
+  assert.equal((await details.execute({ deviceId }, { ownerLanguage: true }))?.ownerLanguage, 'en');
+  assert.equal((await details.execute({ deviceId: 'sgr-01' }, { ownerLanguage: true }))?.ownerLanguage, 'ro');
   assert.deepEqual(await changes(database), ['sgr-03:detail']);
 });
 

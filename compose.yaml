@@ -42,7 +42,7 @@ services:
         - node
         - -e
         - >-
-          fetch('http://127.0.0.1:3000/devices')
+          fetch('http://127.0.0.1:3000/ready')
           .then(response => process.exit(response.ok ? 0 : 1))
           .catch(() => process.exit(1))
       interval: 3s
@@ -62,7 +62,7 @@ services:
     init: true
     environment:
       MQTT_URL: mqtt://mosquitto:1883
-      BACKEND_DEVICES_URL: http://backend:3000/devices
+      BACKEND_GRAPHQL_URL: http://backend:3000/graphql
     volumes:
       - simulator-data:/app/data
     depends_on:

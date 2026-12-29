@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { telemetryFixture } from '../telemetry.fixture';
-import { changes } from '../../../../support/persistence';
+import { changes, summarySelection } from '../../../../support/persistence';
 
 test('stores a reading once and selects the latest by measurement time', async (t) => {
   const { database, recorder, devices } = await telemetryFixture(t);
@@ -29,7 +29,7 @@ test('stores a reading once and selects the latest by measurement time', async (
   ]);
   const history = await database.query('SELECT reading_id FROM telemetry_readings WHERE device_id = $1', ['sgr-01']);
   assert.equal(history.rowCount, 2);
-  const summaries = await devices.list();
+  const summaries = await devices.list(summarySelection, { limit: 3 });
   assert.deepEqual(summaries.find(({ id }) => id === 'sgr-01')?.latestReading, {
     readingId: latest.readingId,
     fillPercent: latest.fillPercent,
@@ -49,7 +49,7 @@ test('concurrent telemetry assigns unique versions and keeps the newest measurem
     SELECT summary FROM device_change_outbox WHERE summary IS NOT NULL ORDER BY summary->'version'
   `);
   assert.deepEqual(rows.map(row => row.summary.version), [1, 2, 3]);
-  const [latest] = await devices.list();
+  const [latest] = await devices.list(summarySelection, { limit: 3 });
   assert.deepEqual(rows[2].summary, latest);
   assert.equal(latest.latestReading?.readingId, 'r3');
 });

@@ -1,3 +1,4 @@
+import { bootstrapDevices, bootstrapUrl } from './bootstrap.js';
 import { fileURLToPath } from 'node:url';
 import { connect } from 'mqtt';
 import { DeviceSimulator } from './device-simulator.js';
@@ -9,6 +10,7 @@ if (!brokerUrl) {
   throw new Error('MQTT_URL is required');
 }
 
+const graphqlUrl = bootstrapUrl(process.env);
 const queuePath = process.env.EVENT_QUEUE_PATH ?? fileURLToPath(new URL('../data/events.sqlite', import.meta.url));
 const eventQueue = new EventQueue(queuePath);
 const profiles = [
@@ -17,21 +19,7 @@ const profiles = [
   { id: 'sgr-03', initialFillPercent: 68, fillIncrement: 1 },
 ];
 
-const backendDevicesUrl = process.env.BACKEND_DEVICES_URL;
-for (const profile of profiles) {
-  if (!backendDevicesUrl || eventQueue.readDeviceState(profile.id)?.modeVersion != null) continue;
-  const response = await fetch(`${backendDevicesUrl}/${profile.id}`, { signal: AbortSignal.timeout(5_000) });
-  if (!response.ok) throw new Error(`Could not load mode for ${profile.id}: HTTP ${response.status}`);
-  const detail = await response.json();
-  const { mode, freezeReason, modeVersion, lastModeCommandId } = detail;
-  if (detail.id !== profile.id || !['active', 'maintenance'].includes(mode) ||
-      !(freezeReason === null || (mode === 'maintenance' && freezeReason === 'waitingForReturo')) ||
-      !(modeVersion === null || (Number.isSafeInteger(modeVersion) && modeVersion >= 0)) ||
-      (modeVersion > 0 ? typeof lastModeCommandId !== 'string' : lastModeCommandId !== null)) {
-    throw new Error(`Invalid device state for ${profile.id}`);
-  }
-  profile.bootstrap = { mode, freezeReason, modeVersion, lastModeCommandId };
-}
+await bootstrapDevices(profiles, eventQueue, graphqlUrl);
 
 const devices = profiles.map((profile) => new DeviceSimulator(profile.id, profile, eventQueue));
 const client = connect(brokerUrl, {

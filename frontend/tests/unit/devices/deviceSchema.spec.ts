@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { detailSchema, deviceSchema } from '../../../src/features/devices/model/deviceSchema';
+import { detailSchema, deviceSchema, summaryFrameSchema } from '../../../src/features/devices/model/deviceSchema';
 import { createDetail, createDevice, createReading } from '../../support/devices';
 import { createCommand } from '../../support/commands';
 
@@ -12,11 +12,13 @@ test.each([
   expect(deviceSchema.safeParse({ ...createDevice(), ...patch }).success).toBe(false);
 });
 
-test('accepts a detail response as a summary without exposing operator fields', () => {
+test('validates catalog and detail as independent projections', () => {
   const device = createDevice({ latestReading: createReading() });
-  const detail = createDetail({ ...device, latestCommand: createCommand() });
+  const detail = createDetail({ latestReading: { fillPercent: 50, incidentLocked: false }, latestCommand: createCommand() });
   expect(detailSchema.parse(detail)).toEqual(detail);
-  expect(deviceSchema.parse(detail)).toEqual(device);
+  expect(deviceSchema.parse(device)).toEqual(device);
+  expect(deviceSchema.safeParse(detail).success).toBe(false);
+  expect(detailSchema.parse({ ...detail, ...device })).toEqual(detail);
 });
 
 test.each([
@@ -25,4 +27,12 @@ test.each([
   { events: [{ eventId: '1' }] }, { notifications: null },
 ])('rejects malformed detail %j', patch => {
   expect(detailSchema.safeParse({ ...createDetail(), ...patch }).success).toBe(false);
+});
+
+test('validates the full socket reading and keeps only catalog fields', () => {
+  const reading = createReading();
+  const device = createDevice({ latestReading: reading });
+  const frame = { ...device, modeName: 'Activ' };
+  expect(summaryFrameSchema.safeParse(frame).success).toBe(false);
+  expect(summaryFrameSchema.parse({ ...frame, latestReading: { ...reading, readingId: 'r' } })).toEqual(device);
 });

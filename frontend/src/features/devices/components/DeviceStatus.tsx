@@ -1,10 +1,10 @@
 import { useLocale } from '../../../shared/i18n';
 import { DeviceModeLabel } from './DeviceModeLabel';
 import { getDeviceStatus } from '../model/deviceStatus';
-import type { Device } from '../types';
+import type { DeviceCore } from '../types';
 import styles from './DeviceStatus.module.css';
 
-export function DeviceStatus({ device }: { device: Device }) {
+export function DeviceStatus({ device }: { device: DeviceCore }) {
   const { t } = useLocale();
   const { isFull, isIncidentLocked, isAccepting } = getDeviceStatus(device);
   const isFrozen = device.mode === 'maintenance';

@@ -9,7 +9,7 @@ export function useDevices() {
   const updates = useRef<ReturnType<typeof startDeviceUpdates> | null>(null);
 
   useEffect(() => {
-    // Frames can arrive before the first GET finishes or during a reconnect read.
+    // Frames can arrive before the first query finishes or during a reconnect read.
     const latest = new Map<string, Device>();
     const subscription = startDeviceUpdates('*', async signal => {
       const devices = await listDevices(signal);

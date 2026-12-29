@@ -35,6 +35,11 @@ tar -C "$bundle" -czf "$out/sgr-monitoring-$version-compose.tar.gz" compose.yaml
 cat > "$out/RELEASE.md" <<EOF
 ## Run SGR Monitoring $version
 
+**Breaking API change.** The catalog, device detail, command status and inbox GET routes now return HTTP 404.
+Use [GraphQL for device reads](https://github.com/florinpricopie/sgr-monitoring/blob/$version/docs/api.md#device-read-migration).
+Both REST writes and the readiness probe remain available.
+See the [rollback instructions](https://github.com/florinpricopie/sgr-monitoring/blob/$version/docs/releases.md#device-read-cutover) before upgrading.
+
 Download \`sgr-monitoring-$version-compose.tar.gz\` and \`SHA256SUMS\` into an empty directory.
 Use Docker Compose on Linux AMD64 or ARM64, including Docker Desktop.
 

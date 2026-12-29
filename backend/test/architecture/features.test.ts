@@ -8,14 +8,16 @@ const root = join(__dirname, '../../../src');
 const allowed: Record<string, string[]> = {
   domain: ['domain'],
   application: ['domain', 'application'],
+  graphql: ['domain', 'application', 'graphql', 'package:@nestjs/common', 'package:graphql', 'package:graphql-http', 'package:node:http'],
   http: ['domain', 'application', 'http', 'package:@nestjs/common'],
   mqtt: ['domain', 'application', 'mqtt', 'mqtt-client', 'package:@nestjs/common'],
   infrastructure: ['domain', 'application', 'infrastructure', 'mqtt-client', 'package:@nestjs/common', 'package:pg', 'package:mqtt', 'package:node:crypto', 'package:@aws-sdk/client-sqs'],
-  module: ['domain', 'application', 'http', 'mqtt', 'infrastructure', 'package:@nestjs/common'],
+  module: ['domain', 'application', 'http', 'graphql', 'mqtt', 'infrastructure', 'package:@nestjs/common'],
   'mqtt-client': [],
 };
 
 function layerOf(path: string) {
+  if (path.startsWith('shared/graphql/')) return 'graphql';
   if (path.startsWith('shared/http/')) return 'http';
   if (path.startsWith('shared/application/')) return 'application';
   if (path.startsWith('shared/domain/')) return 'domain';
@@ -32,14 +34,14 @@ function violations(file: string, source: string) {
 
   // Check source imports before TypeScript erases type-only dependencies.
   const errors: string[] = [];
-  const adapter = /\.(controller|subscriber)\.ts$/.test(file);
+  const adapter = /\.(controller|subscriber|resolver)\.ts$/.test(file);
   const rules = file.endsWith('.rules.ts');
   for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
     const local = fileName.startsWith('.');
     const path = local ? posix.join(posix.dirname(file), fileName) : fileName;
     const target = local ? layerOf(path) : `package:${path}`;
     const foreign = path.startsWith('features/') && !file.startsWith(`features/${path.split('/')[1]}/`);
-    const bypass = adapter && target === 'application' && !path.endsWith('.handler');
+    const bypass = (adapter || layer === 'graphql') && target === 'application' && !path.endsWith('.handler');
     if (foreign || bypass || !target || !allowed[layer].includes(target)) errors.push(`${file} imports ${fileName}`);
   }
 
@@ -94,6 +96,9 @@ test('reject outward dependencies, direct database access and cross-feature impo
 
 test('adapters delegate to handlers and business decisions stay independent of persistence', () => {
   for (const [file, source] of [
+    ['features/devices/graphql/devices.resolver.ts', "import { DeviceRepository } from '../application/device.repository'; handler.execute()"],
+    ['features/devices/graphql/devices.resolver.ts', 'repository.list()'],
+    ['features/devices/graphql/devices.resolver.ts', 'handler.execute(); client.query(sql)'],
     ['features/devices/http/devices.controller.ts', "import { DeviceRepository } from '../application/device.repository'; handler.execute()"],
     ['features/events/mqtt/device-events.subscriber.ts', 'events.record(event)'],
     ['features/events/application/record/record.rules.ts', "import { client } from '../event.repository'"],

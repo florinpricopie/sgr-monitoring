@@ -1,5 +1,5 @@
 import { createDevice, createDetail } from '../../support/devices';
-import { mockFetch } from '../../support/http';
+import { deviceResponse, mockFetch, catalogResponse } from '../../support/http';
 import { createCommand } from '../../support/commands';
 import { Socket, sockets } from '../../support/websocket';
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -8,7 +8,7 @@ import { useDeviceDetail } from '../../../src/features/admin/state/useDeviceDeta
 import { useDevices } from '../../../src/features/devices';
 
 const device = createDevice({ version: 1 });
-const detail = createDetail(device);
+const detail = createDetail();
 const fetchMock = mockFetch();
 const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv('VITE_WEBSOCKET_URL', 'ws://localhost:8081/ws');
   vi.stubGlobal('WebSocket', Socket);
-  fetchMock.mockImplementation(async () => Response.json([]));
+  fetchMock.mockImplementation(async () => catalogResponse([]));
 });
 
 afterEach(() => {
@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 test('binary snapshots replace only the newer device and polling resumes on disconnect', async () => {
-  fetchMock.mockImplementation(async () => Response.json([device, { ...device, id: 'sgr-02' }]));
+  fetchMock.mockImplementation(async () => catalogResponse([device, { ...device, id: 'sgr-02' }]));
   const { result, unmount } = renderHook(useDevices);
   await advance(0);
   expect(sockets[0].url.searchParams.get('deviceId')).toBe('*');
@@ -71,8 +71,8 @@ test('binary snapshots replace only the newer device and polling resumes on disc
 test('detail skips unrelated frames and reads at the command deadline without telemetry', async () => {
   const deviceId = 'sgr-01';
   const expiresAt = new Date(Date.now() + 10_000).toISOString();
-  fetchMock.mockImplementation(async () => Response.json({
-    ...detail, latestCommand: createCommand({ type: 'replaceBag', mode: null, expiresAt }),
+  fetchMock.mockImplementation(async () => deviceResponse({
+    ...detail, latestCommand: createCommand({ type: 'replaceBag', expiresAt }),
   }));
   renderHook(() => useDeviceDetail(deviceId));
   await advance(0);
@@ -83,12 +83,12 @@ test('detail skips unrelated frames and reads at the command deadline without te
   sockets[0].change(deviceId, 'device.summary.updated');
   await advance(9_000);
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  fetchMock.mockResolvedValueOnce(Response.json(detail));
+  fetchMock.mockResolvedValueOnce(deviceResponse(detail));
   await advance(10_000);
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
-test('an event during a read queues one refresh, including recovery from a failed GET', async () => {
+test('an event during a read queues one refresh, including recovery from a failed query', async () => {
   let resolve!: (response: Response) => void;
   const pending = new Promise<Response>(done => { resolve = done; });
   fetchMock.mockReturnValueOnce(pending).mockRejectedValueOnce(new Error('offline'));
@@ -96,16 +96,16 @@ test('an event during a read queues one refresh, including recovery from a faile
   sockets[0].onopen?.();
   sockets[0].change('sgr-01');
   expect(fetchMock).toHaveBeenCalledOnce();
-  resolve(Response.json(detail));
+  resolve(deviceResponse(detail));
   await advance(0);
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  fetchMock.mockResolvedValueOnce(Response.json(detail));
+  fetchMock.mockResolvedValueOnce(deviceResponse(detail));
   await advance(12_000);
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
-test('a late initial GET and resync cannot overwrite an earlier socket snapshot', async () => {
-  fetchMock.mockImplementation(async () => Response.json([device]));
+test('a late initial query and resync cannot overwrite an earlier socket snapshot', async () => {
+  fetchMock.mockImplementation(async () => catalogResponse([device]));
   const { result } = renderHook(useDevices);
   sockets[0].onopen?.();
   sockets[0].change(device.id, 'device.summary.updated', 5);
@@ -114,4 +114,108 @@ test('a late initial GET and resync cannot overwrite an earlier socket snapshot'
     status: 'ready', devices: [{ ...device, mode: 'maintenance', version: 5 }],
   });
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+function operations() {
+  return fetchMock.mock.calls.map(([, options]) => JSON.parse(String(options?.body)).operationName);
+}
+
+test('reconnect detects missed history without a summary version change', async () => {
+  const event = { eventId: 'late', typeId: 3, occurredAt: '2026-01-01T10:00:00Z' };
+  const changed = { ...detail, historyRevision: 'next' };
+  fetchMock.mockResolvedValueOnce(deviceResponse(detail))
+    .mockResolvedValueOnce(deviceResponse(detail))
+    .mockResolvedValueOnce(deviceResponse(detail))
+    .mockResolvedValueOnce(deviceResponse(changed))
+    .mockResolvedValueOnce(deviceResponse({ id: detail.id, historyRevision: 'next', events: [event], notifications: [] }))
+    .mockResolvedValueOnce(deviceResponse(changed));
+  const { result } = renderHook(() => useDeviceDetail(detail.id));
+  await advance(0);
+  sockets[0].onopen?.();
+  await advance(0);
+  sockets[0].close();
+  await advance(1_000);
+  sockets[1].onopen?.();
+  await advance(0);
+  sockets[1].change(detail.id);
+  await advance(0);
+  expect(operations()).toEqual(['DeviceDetail', 'DeviceStatus', 'DeviceStatus', 'DeviceStatus', 'DeviceHistory', 'DeviceStatus']);
+  expect(result.current.device?.events).toEqual([event]);
+});
+
+test('partial history leaves the previous snapshot intact and retries even while connected', async () => {
+  const changed = { ...detail, historyRevision: 'next', locationName: 'New' };
+  fetchMock.mockResolvedValueOnce(deviceResponse(detail))
+    .mockResolvedValueOnce(deviceResponse(changed))
+    .mockResolvedValueOnce(Response.json({ data: { device: changed }, errors: [{ message: 'Partial' }] }))
+    .mockResolvedValueOnce(deviceResponse(changed))
+    .mockResolvedValueOnce(deviceResponse(changed));
+  const { result } = renderHook(() => useDeviceDetail(detail.id));
+  await advance(0);
+  sockets[0].onopen?.();
+  await advance(0);
+  expect(result.current.pollFailed).toBe(true);
+  expect(result.current.device).toEqual(detail);
+  await advance(2_000);
+  expect(result.current.pollFailed).toBe(false);
+  expect(result.current.device).toEqual(changed);
+  expect(operations()).toEqual(['DeviceDetail', 'DeviceStatus', 'DeviceHistory', 'DeviceStatus', 'DeviceHistory']);
+});
+
+test('a change between status and history triggers a single consistent detail read', async () => {
+  const latest = { ...detail, locationName: 'Latest', historyRevision: 'third' };
+  fetchMock.mockResolvedValueOnce(deviceResponse(detail))
+    .mockResolvedValueOnce(deviceResponse({ ...detail, historyRevision: 'second' }))
+    .mockResolvedValueOnce(deviceResponse(latest))
+    .mockResolvedValueOnce(deviceResponse(latest));
+  const { result } = renderHook(() => useDeviceDetail(detail.id));
+  await advance(0);
+  sockets[0].onopen?.();
+  await advance(0);
+  expect(result.current.device).toEqual(latest);
+  expect(operations()).toEqual(['DeviceDetail', 'DeviceStatus', 'DeviceHistory', 'DeviceDetail']);
+});
+
+test('HTTP errors preserve detail and only GraphQL DEVICE_NOT_FOUND resets the snapshot', async () => {
+  const code = 'DEVICE_NOT_FOUND';
+  fetchMock.mockResolvedValueOnce(deviceResponse(detail))
+    .mockResolvedValueOnce(new Response('Proxy route missing', { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ code }, { status: 404 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ data: { device: null }, errors: [{ extensions: { code } }] }))
+    .mockResolvedValueOnce(deviceResponse(detail));
+  const { result } = renderHook(() => useDeviceDetail(detail.id));
+  await advance(0);
+  expect(result.current.device).toEqual(detail);
+
+  for (let i = 0; i < 3; i++) {
+    await advance(2_000);
+    expect(result.current.pollFailed).toBe(true);
+    expect(result.current.device).toEqual(detail);
+    expect(result.current.errorCode).toBeUndefined();
+  }
+
+  await advance(2_000);
+  expect(result.current.device).toBeNull();
+  expect(result.current.errorCode).toBe(code);
+  await advance(2_000);
+  expect(result.current.pollFailed).toBe(false);
+  expect(result.current.errorCode).toBeUndefined();
+  expect(result.current.device).toEqual(detail);
+  expect(operations()).toEqual(['DeviceDetail', 'DeviceStatus', 'DeviceStatus', 'DeviceStatus', 'DeviceStatus', 'DeviceDetail']);
+});
+
+test('a summary received between pages wins over the older HTTP row', async () => {
+  let finish!: (response: Response) => void;
+  fetchMock.mockResolvedValueOnce(catalogResponse([device], 'first', true))
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const { result } = renderHook(useDevices);
+  await advance(0);
+  sockets[0].change(device.id, 'device.summary.updated', 7);
+  const other = createDevice({ id: 'sgr-02' });
+  finish(catalogResponse([other]));
+  await advance(0);
+  expect(result.current.state).toEqual({
+    status: 'ready', devices: [{ ...device, mode: 'maintenance', version: 7 }, other],
+  });
 });

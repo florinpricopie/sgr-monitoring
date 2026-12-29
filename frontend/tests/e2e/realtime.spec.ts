@@ -5,7 +5,7 @@ test('map follows another client through live delivery, fallback and reconnectio
   await page.route('https://tile.openstreetmap.org/**', route => route.abort());
   let catalogReads = 0;
   page.on('request', request => {
-    if (new URL(request.url()).pathname === '/api/devices') catalogReads++;
+    if (new URL(request.url()).pathname === '/api/graphql' && request.postDataJSON().operationName === 'DeviceCatalog') catalogReads++;
   });
 
   // Forward real frames unchanged. Gate only the map's next handshake during the outage.

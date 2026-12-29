@@ -32,6 +32,16 @@ docker compose up --no-build -d --wait
 
 PostgreSQL and Mosquitto are pulled separately if missing. Open the [map](http://localhost:8080/) and [operator console](http://localhost:8080/admin). Stop with `docker compose down`. Preserve volumes for the next run. Check the release notes before reusing data with another version.
 
+## Device read cutover
+
+**v1.5.0 breaks read compatibility with v1.0.0.** The two releases use different read APIs. Keep a copy of the [v1.0.0 bundle](https://github.com/florinpricopie/sgr-monitoring/releases/tag/v1.0.0) if you need to roll back.
+
+1. Inventory clients using the [four retired routes](api.md#device-read-migration). Back up PostgreSQL and simulator state. Record the Compose project name with `docker compose ls`.
+2. Update clients to use `POST /graphql` and [cursor pagination](api.md#paginated-catalog). Configure custom simulators with `BACKEND_GRAPHQL_URL`. Change health checks to `GET /ready`.
+3. Stop v1.0.0 with `docker compose down`, keeping the volumes. Start the entire v1.5.0 bundle using the [installation steps](#run-a-published-version) and the same Compose project name. If the directory changes, set `COMPOSE_PROJECT_NAME` explicitly. Verify readiness, the catalog and command status before reconnecting clients.
+
+To roll back, stop v1.5.0 with `docker compose down` and start the complete v1.0.0 bundle with the same project name and volumes. Restore the REST clients and their configuration. Check `GET /devices` and the last command on a known machine. This API change adds no database migration.
+
 ## Rehearse a release
 
 From **Actions → Versioned release → Run workflow**, select a trusted revision and enter a stable version such as `v0.0.0`. Manual runs always stop after uploading the `release-<version>` artifact, retained for seven days. The two architecture archives can run locally. The small Compose bundle refers to the future public images and needs an already published version to pull successfully.

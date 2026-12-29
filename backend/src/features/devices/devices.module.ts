@@ -1,20 +1,20 @@
 import { Module } from '@nestjs/common';
 import { DbModule } from '../../infrastructure/database/db.module';
 import { GetDevicesHandler } from './application/get-devices/get-devices.handler';
-import { DeviceReadUnitOfWork } from './application/get-device-detail/device-read-unit-of-work';
-import { PostgresDeviceReadUnitOfWork } from './infrastructure/postgres-device-read-unit-of-work';
 import { GetDeviceDetailHandler } from './application/get-device-detail/get-device-detail.handler';
 import { UpdateOwnerLanguageHandler } from './application/update-owner-language/update-owner-language.handler';
 import { PostgresOwnerLanguageWriter } from './infrastructure/postgres-owner-language.writer';
 import { DeviceRepository, OwnerLanguageWriter } from './application/device.repository';
+import { DevicesResolver } from './graphql/devices.resolver';
 import { DevicesController } from './http/devices.controller';
 import { PostgresDeviceRepository } from './infrastructure/postgres-device.repository';
 
 @Module({
   imports: [DbModule],
   controllers: [DevicesController],
+  exports: [DevicesResolver],
   providers: [
-    { provide: DeviceReadUnitOfWork, useClass: PostgresDeviceReadUnitOfWork },
+    DevicesResolver,
     { provide: DeviceRepository, useClass: PostgresDeviceRepository },
     { provide: OwnerLanguageWriter, useClass: PostgresOwnerLanguageWriter },
     {
@@ -22,8 +22,8 @@ import { PostgresDeviceRepository } from './infrastructure/postgres-device.repos
       useFactory: (devices: DeviceRepository) => new GetDevicesHandler(devices),
     },
     {
-      provide: GetDeviceDetailHandler, inject: [DeviceReadUnitOfWork],
-      useFactory: (snapshots: DeviceReadUnitOfWork) => new GetDeviceDetailHandler(snapshots),
+      provide: GetDeviceDetailHandler, inject: [DeviceRepository],
+      useFactory: (devices: DeviceRepository) => new GetDeviceDetailHandler(devices),
     },
     {
       provide: UpdateOwnerLanguageHandler, inject: [OwnerLanguageWriter],

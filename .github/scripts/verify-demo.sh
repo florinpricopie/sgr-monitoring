@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+. "$(dirname "$0")/graphql-reads.sh"
 archive=${1:?Provide the demo archive path}
 bundle=$(mktemp -d)
 tar -xzf "$archive" -C "$bundle"
@@ -19,30 +20,33 @@ fi
 trap 'docker compose down --volumes' EXIT
 docker compose up --no-build --wait --wait-timeout 120
 
-base=http://127.0.0.1:8080
-device=$base/api/devices/sgr-01
-get() { curl -fsS --max-time 5 "$1"; }
-get "$base/" >/dev/null
-get "$base/admin" >/dev/null
-get "$base/admin/devices/sgr-01" >/dev/null
-get "$base/api/devices" | jq -e 'length == 3'
+web=http://127.0.0.1:8080
+base=$web/api
+device=$base/devices/sgr-01
+for path in / /admin /admin/devices/sgr-01; do
+  curl -fsS --max-time 5 "$web$path" >/dev/null
+done
+curl -fsS --max-time 5 "$base/ready" | jq -e '.ready == true'
+graphql_read '{ devicesConnection(first: 3) { nodes { id locationName } pageInfo { hasNextPage } } }' |
+  jq -e '.devicesConnection | .pageInfo.hasNextPage == false and
+    (.nodes | map(.id)) == ["sgr-01", "sgr-02", "sgr-03"] and all(.nodes[]; .locationName | length > 0)'
 for _ in {1..30}; do
-  if get "$device" | jq -e '.latestReading != null and .mode == "active"' >/dev/null; then
+  if read_device | jq -e '.latestReading != null and .mode == "active"' >/dev/null; then
     break
   fi
   sleep 1
 done
-get "$device" | jq -e '.latestReading != null and .mode == "active"'
+read_device | jq -e '.latestReading != null and .mode == "active"'
 
 change_mode() {
   local mode=$1 id status
   id=$(curl -fsS --max-time 5 --json "{\"type\":\"setMode\",\"mode\":\"$mode\"}" \
     "$device/commands" | jq -er '.commandId')
   for _ in {1..15}; do
-    status=$(get "$device/commands/$id" | jq -er '.status')
+    status=$(read_command "$id" | jq -er '.status')
     case "$status" in
       applied)
-        get "$device" | jq -e --arg mode "$mode" --arg id "$id" \
+        read_device | jq -e --arg mode "$mode" --arg id "$id" \
           '.mode == $mode and .lastModeCommandId == $id'
         return ;;
       pending) sleep 1 ;;

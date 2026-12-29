@@ -12,7 +12,7 @@ Serialize creation on the device row and enforce one pending command per device 
 
 The subscriber records receipt time. The [finalizer](../../backend/src/features/commands/application/finalize/finalize-command.handler.ts) accepts a matching pending result received strictly before the deadline. A timely result commits its status and any eligible mode update together.
 
-The [worker](../../backend/src/features/commands/infrastructure/command-expiry.worker.ts) checks overdue commands in batches. It defers locked devices and in-flight results. A new request can also expire its predecessor under lock, waiting for an in-flight result if necessary. GET requests only read committed state.
+The [worker](../../backend/src/features/commands/infrastructure/command-expiry.worker.ts) checks overdue commands in batches. It defers locked devices and in-flight results. A new request can also expire its predecessor under lock, waiting for an in-flight result if necessary. GraphQL queries only read committed state.
 
 ## Consequences
 

@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test';
 
 test('a door incident stops collection, notifies the owner and can be resolved', async ({ page }) => {
+  const reads: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/graphql') reads.push(request.postDataJSON().operationName);
+    if (path === '/api/devices/sgr-03' && request.method() === 'GET') reads.push('REST');
+  });
   await page.goto('/admin/devices/sgr-03');
   const article = page.getByRole('article');
   const simulate = article.getByRole('button', { name: 'Simulează deschiderea ușii' });
@@ -31,6 +37,10 @@ test('a door incident stops collection, notifies the owner and can be resolved',
   await expect(article).toContainText('Disponibil');
   await expect(simulate).toBeEnabled();
   await expect(resolve).toHaveCount(0);
+  expect(reads[0]).toBe('DeviceDetail');
+  expect(reads).toContain('DeviceStatus');
+  expect(reads).toContain('DeviceHistory');
+  expect(reads).not.toContain('REST');
   await page.reload();
   await expect(preference).toHaveValue('en');
   await preference.selectOption('ro');

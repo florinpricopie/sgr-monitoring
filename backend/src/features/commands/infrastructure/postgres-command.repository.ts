@@ -1,3 +1,4 @@
+import { commandSelect } from '../../../infrastructure/database/read-projections';
 import { recordMode } from '../../../infrastructure/database/device-mode';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
@@ -57,18 +58,12 @@ export class PostgresCommandRepository implements CommandRepository, CommandRead
   }
 
   async find(deviceId: string, commandId: string): Promise<CommandStatus | null> {
-    const { rows: [command] } = await this.database.query<Omit<CommandStatus, 'expiresAt'> & { expiresAt: Date }>(`
-      SELECT command.id AS "commandId", command_statuses.code AS status,
-             command.command_type AS type, device_modes.code AS mode,
-             command.freeze_reason AS "freezeReason", command.expires_at AS "expiresAt",
-             command.failure_reason AS "failureReason"
-      FROM device_commands AS command
-      JOIN command_statuses ON command_statuses.id = command.status_id
-      LEFT JOIN device_modes ON device_modes.id = command.mode_id
-      WHERE command.device_id = $1 AND command.id = $2
+    const { rows: [command] } = await this.database.query<CommandStatus>(`
+      ${commandSelect}
+      WHERE c.device_id = $1 AND c.id = $2
     `, [deviceId, commandId]);
 
-    return command ? withFailureCode({ ...command, expiresAt: command.expiresAt.toISOString() }) : null;
+    return command ? withFailureCode(command) : null;
   }
 
   async overdueDevices(limit: number): Promise<string[]> {

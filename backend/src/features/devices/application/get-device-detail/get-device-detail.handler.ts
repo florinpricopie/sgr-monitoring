@@ -1,20 +1,10 @@
-import type { DeviceDetail } from '../device.repository';
-import type { DeviceReadUnitOfWork } from './device-read-unit-of-work';
+import type { DeviceRepository, DeviceSelection } from '../device.repository';
 import type { GetDeviceDetailQuery } from './get-device-detail.query';
 
 export class GetDeviceDetailHandler {
-  constructor(private readonly snapshots: DeviceReadUnitOfWork) {}
+  constructor(private readonly devices: Pick<DeviceRepository, 'findById'>) {}
 
-  execute({ deviceId }: GetDeviceDetailQuery): Promise<DeviceDetail | null> {
-    return this.snapshots.run(deviceId, async reader => {
-      const device = await reader.getSummary();
-      if (!device) return null;
-
-      const latestCommand = await reader.getLatestCommand();
-      const events = await reader.getRecentEvents();
-      const notifications = await reader.getRecentNotifications();
-
-      return { ...device, latestCommand, events, notifications };
-    });
+  execute({ deviceId }: GetDeviceDetailQuery, selection: DeviceSelection) {
+    return this.devices.findById(deviceId, selection);
   }
 }

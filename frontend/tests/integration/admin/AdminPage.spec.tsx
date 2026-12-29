@@ -1,5 +1,5 @@
 import { createDevice, createDetail, createReading } from '../../support/devices';
-import { mockFetch } from '../../support/http';
+import { deviceResponse, mockFetch } from '../../support/http';
 import { createCommand } from '../../support/commands';
 import { MemoryRouter } from 'react-router';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -15,12 +15,12 @@ const storageKey = 'sgr.pending-command.sgr-03';
 const commandsPath = '/api/devices/sgr-03/commands';
 const command = createCommand();
 const { commandId } = command;
-const detailPath = '/api/devices/sgr-03';
+const detailPath = '/api/graphql';
 const fetchMock = mockFetch();
 const detail = createDetail(device);
 
 async function renderDetail(data: DeviceDetail = detail) {
-  fetchMock.mockResolvedValueOnce(Response.json(data));
+  fetchMock.mockResolvedValueOnce(deviceResponse(data));
   render(<MemoryRouter><DeviceDetailPage deviceId={data.id} /></MemoryRouter>);
   await act(async () => vi.advanceTimersByTimeAsync(0));
 }
@@ -67,14 +67,15 @@ test('one poll updates the command, device and inbox after a conflict and a netw
   await renderDetail();
   const message = {
     deviceId: device.id, eventId: 'incident', recipient: 'owner@example.test',
-    occurredAt: reading.measuredAt, subject: 'Incident', body: 'Ușă deschisă',
+    occurredAt: reading.measuredAt, language: 'ro', translation: null, subject: 'Incident', body: 'Ușă deschisă',
   };
   fetchMock
     .mockResolvedValueOnce(Response.json({ commandId }, { status: 409 }))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(Response.json({
-      ...detail, mode: 'maintenance', latestCommand: { ...command, status: 'applied' }, notifications: [message],
-    }));
+    .mockResolvedValueOnce(deviceResponse({
+      ...detail, mode: 'maintenance', latestCommand: { ...command, status: 'applied' }, historyRevision: 'changed',
+    }))
+    .mockResolvedValueOnce(deviceResponse({ id: device.id, historyRevision: 'changed', events: [], notifications: [message] }));
   const row = within(screen.getByRole('article', { name: device.locationName }));
   const action = row.getByRole<HTMLButtonElement>('button', { name: 'Suspendă colectarea · Așteaptă RetuRO' });
 
@@ -100,7 +101,7 @@ test('one poll updates the command, device and inbox after a conflict and a netw
   expect(row.getByRole('status').textContent).toBe('Aplicată');
   expect(row.getByRole<HTMLButtonElement>('button', { name: 'Reia colectarea' }).disabled).toBe(false);
   expect(window.sessionStorage.getItem(storageKey)).toBeNull();
-  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([detailPath, commandsPath, detailPath, detailPath]);
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([detailPath, commandsPath, detailPath, detailPath, detailPath]);
 });
 
 test.each([
@@ -121,11 +122,11 @@ test.each([
   { latestCommand: { ...command, status: 'expired' }, feedback: 'Expirată' },
 ])('restores a command and shows $feedback', async ({ latestCommand, feedback }) => {
   window.sessionStorage.setItem(storageKey, commandId);
-  fetchMock.mockResolvedValueOnce(Response.json({ ...detail, latestCommand: { ...command, status: 'pending' } }));
+  fetchMock.mockResolvedValueOnce(deviceResponse({ ...detail, latestCommand: { ...command, status: 'pending' } }));
   render(<MemoryRouter><DeviceDetailPage deviceId={device.id} /></MemoryRouter>);
   await act(async () => vi.advanceTimersByTimeAsync(0));
-  fetchMock.mockResolvedValueOnce(Response.json({ ...detail, latestCommand }))
-    .mockResolvedValueOnce(Response.json(detail));
+  fetchMock.mockResolvedValueOnce(deviceResponse({ ...detail, latestCommand }))
+    .mockResolvedValueOnce(deviceResponse(detail));
   const action = screen.getByRole<HTMLButtonElement>('button', { name: 'Simulează deschiderea ușii' });
   expect(action.disabled).toBe(true);
   await pollCommand();
@@ -141,7 +142,7 @@ test('one detail request supplies the event history and inbox without loading th
     ...detail,
     events: [{ eventId: 'incident', typeId: 3, occurredAt: reading.measuredAt }],
     notifications: [{ deviceId: device.id, eventId: 'incident', recipient: 'owner@example.test',
-      subject: 'Incident', body: 'Ușă deschisă', occurredAt: reading.measuredAt }],
+      language: 'ro', translation: null, subject: 'Incident', body: 'Ușă deschisă', occurredAt: reading.measuredAt }],
   });
   expect(screen.getByText(/Suspiciune de manipulare/)).toBeTruthy();
   expect(screen.getByText('Incident')).toBeTruthy();
@@ -150,8 +151,8 @@ test('one detail request supplies the event history and inbox without loading th
 
 test('a command submitted elsewhere blocks duplicate actions without a status request', async () => {
   await renderDetail({ ...detail, latestCommand: {
-    commandId, status: 'pending', type: 'replaceBag', mode: null, freezeReason: null,
-    expiresAt: '2026-01-15T10:00:10Z', failureReason: null,
+    commandId, status: 'pending', type: 'replaceBag',
+    expiresAt: '2026-01-15T10:00:10Z', reasonCode: null, failureReason: null,
   } });
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Suspendă colectarea' }).disabled).toBe(true);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([detailPath]);
@@ -187,8 +188,26 @@ test('only explains an expired mode change when telemetry identifies that exact 
   const status = within(screen.getByRole('article')).getByRole('status');
   expect(status.textContent).toContain('Expirată');
   expect(status.textContent).not.toContain('telemetrie');
-  fetchMock.mockResolvedValueOnce(Response.json({ ...expired, modeVersion: 3, lastModeCommandId: commandId }));
+  fetchMock.mockResolvedValueOnce(deviceResponse({ ...expired, lastModeCommandId: commandId }));
   await pollCommand();
   expect(status.textContent).toContain('telemetrie');
   expect(status.textContent).toContain('Expirată');
+});
+
+test('a status read started before HTTP 202 cannot settle the newly accepted command', async () => {
+  await renderDetail();
+  let resolve!: (response: Response) => void;
+  fetchMock.mockReturnValueOnce(new Promise<Response>(done => { resolve = done; }))
+    .mockResolvedValueOnce(Response.json({ commandId }, { status: 202 }))
+    .mockResolvedValueOnce(deviceResponse({ ...detail, latestCommand: { ...command, status: 'applied' } }));
+  await pollCommand();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Suspendă colectarea' })); });
+  await act(async () => { resolve(deviceResponse(detail)); });
+  expect(window.sessionStorage.getItem(storageKey)).toBe(commandId);
+  await pollCommand();
+  expect(window.sessionStorage.getItem(storageKey)).toBeNull();
+  expect(within(screen.getByRole('article')).getByRole('status').textContent).toBe('Aplicată');
+  expect(fetchMock.mock.calls.map(([url, options]) =>
+    url === commandsPath ? 'REST' : JSON.parse(String(options?.body)).operationName,
+  )).toEqual(['DeviceDetail', 'DeviceStatus', 'REST', 'DeviceStatus']);
 });

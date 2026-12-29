@@ -1,4 +1,4 @@
-import { deviceSchema } from '../model/deviceSchema';
+import { summaryFrameSchema } from '../model/deviceSchema';
 import type { Device } from '../types';
 
 const fallbackMs = 2_000;
@@ -79,14 +79,14 @@ export function startDeviceUpdates(
         if (signal.aborted) return;
         connected = true;
         retryMs = 1_000;
-        void refresh(); // Catch changes between the last GET and subscription.
+        void refresh(); // Catch changes between the last read and subscription.
       };
       ws.onmessage = ({ data }) => {
         if (signal.aborted) return;
         const event = parseFrame(data);
         if (deviceId === '*') {
           if (event?.type !== 'device.summary.updated') return;
-          const summary = deviceSchema.safeParse(event.data);
+          const summary = summaryFrameSchema.safeParse(event.data);
           if (summary.success && event.deviceId === summary.data.id && event.version === summary.data.version) {
             onSummary?.(summary.data);
           }

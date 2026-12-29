@@ -7,7 +7,7 @@ export default defineConfig({
   testDir: './tests/e2e',
   outputDir: process.env.SGR_E2E_MODE === 'realtime' ? 'test-results/realtime' : 'test-results/polling',
   ...(process.env.SGR_E2E_MODE === 'realtime'
-    ? { testMatch: ['**/realtime.spec.ts', '**/reconciliation.spec.ts'] }
+    ? { testMatch: ['**/incident.spec.ts', '**/realtime.spec.ts', '**/reconciliation.spec.ts'] }
     : { testIgnore: '**/realtime.spec.ts' }),
   workers: 1,
   expect: { timeout: 15_000 },

@@ -15,7 +15,7 @@ export class Socket {
 
   change(deviceId: string, type = 'device.detail.updated', version = 2) {
     const data = JSON.stringify({ type, deviceId, id: 'event', version,
-      data: { ...createDevice(), id: deviceId, version, mode: 'maintenance' } });
+      data: { ...createDevice(), id: deviceId, version, mode: 'maintenance', modeName: 'Freeze' } });
 
     const bytes = new Uint8Array(new TextEncoder().encode(data));
     this.onmessage?.({ data: bytes.buffer });

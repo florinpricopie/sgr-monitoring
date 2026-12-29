@@ -6,6 +6,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('select a map device and navigate to its operator page', async ({ page }) => {
+  const catalogRequests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/devices') catalogRequests.push('REST');
+    if (path === '/api/graphql' && request.postDataJSON().operationName === 'DeviceCatalog') catalogRequests.push('DeviceCatalog');
+  });
   await page.goto('/');
   const list = page.getByRole('list');
   const device = list.getByRole('button', { name: /sgr-01/ });
@@ -19,6 +25,9 @@ test('select a map device and navigate to its operator page', async ({ page }) =
   await expect(page.getByRole('article')).toContainText('sgr-01');
   await page.getByRole('link', { name: /Toate aparatele/ }).click();
   await expect(page).toHaveURL('/admin');
+  await expect(page.getByRole('link', { name: /sgr-01/ })).toBeVisible();
+  expect(catalogRequests.length).toBeGreaterThanOrEqual(3);
+  expect([...new Set(catalogRequests)]).toEqual(['DeviceCatalog']);
 });
 
 test('freeze and unfreeze a simulator through the legacy device link', async ({ page }) => {

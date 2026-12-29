@@ -29,7 +29,7 @@ Two additional checks use isolated source and dead-letter queues. The verifier d
 5. Floci reports zero visible and zero in-flight messages.
 6. The catalog snapshot and matching detail invalidation share the SQS message ID. Both connections to the same device receive identical messages. The other device receives no extra update.
 7. Closing the sockets invokes `$disconnect` and removes all test subscriptions from the index.
-8. After deleting the temporary queue, the verifier creates a third command and reads its ID back from `GET /devices/sgr-03`.
+8. After deleting the temporary queue, the verifier creates a third command and reads its ID back through the GraphQL query `device(id: "sgr-03") { latestCommand { commandId } }`.
 9. The script reads the pending outbox ID, restarts the backend, confirms the ID survived and opens a subscription for `sgr-03`.
 10. The verifier recreates the queue and waits for the original ID on the WebSocket.
 11. PostgreSQL has no pending notification for the third device after recovery.

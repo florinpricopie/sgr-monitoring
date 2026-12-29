@@ -50,6 +50,23 @@ async function verifyUpgrade() {
   }
 }
 
+async function readDevice(id, fields) {
+  const response = await fetch('http://backend:3000/graphql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(5000),
+    body: JSON.stringify({
+      query: `query Verify($id: ID!) { device(id: $id) { ${fields} } }`,
+      variables: { id },
+    }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.errors, undefined);
+  assert.ok(result.data.device);
+  return result.data.device;
+}
+
 async function createCommand(deviceId) {
   const response = await fetch(`http://backend:3000/devices/${deviceId}/commands`, {
     method: 'POST',
@@ -146,8 +163,10 @@ async function verify({ QueueUrl, url }) {
       assert.deepEqual(messages, [{ type: 'device.detail.updated', deviceId, id }]);
     }
     assert.notEqual(details[0].messages[0].id, details[1].messages[0].id);
-    const devices = await (await fetch('http://backend:3000/devices')).json();
-    const data = devices.find(device => device.id === 'sgr-01');
+    const data = await readDevice('sgr-01', `
+      id version locationName latitude longitude mode modeName freezeReason
+      latestReading { readingId measuredAt fillPercent incidentLocked }
+    `);
     assert.ok(Number.isSafeInteger(data.version));
     const change = { type: 'device.changed', deviceId: data.id, id: crypto.randomUUID(), summary: data };
     await sqs.sendMessage({ QueueUrl, MessageBody: JSON.stringify(change) });
@@ -205,11 +224,8 @@ if (process.env.RECOVERY_ID) {
   // This queue belongs exclusively to the disposable test stack.
   await sqs.deleteQueue({ QueueUrl });
   const { commandId } = await createCommand('sgr-03');
-  const detail = await fetch('http://backend:3000/devices/sgr-03', {
-    signal: AbortSignal.timeout(5000),
-  });
-  assert.equal(detail.status, 200);
+  const detail = await readDevice('sgr-03', 'latestCommand { commandId }');
   assert.ok(commandId);
-  assert.equal((await detail.json()).latestCommand.commandId, commandId);
+  assert.equal(detail.latestCommand.commandId, commandId);
   console.log('PASS command persists when the queue is unavailable');
 }

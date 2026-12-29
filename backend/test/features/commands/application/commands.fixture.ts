@@ -17,7 +17,7 @@ export async function commandsFixture(t: TestContext) {
   const publisher = { publish(command: CreatedCommand) { published.push(command); } };
   const creator = new CreateCommandHandler(repository, publisher);
   const recovery = new RepublishPendingHandler(repository, publisher);
-  const deviceById = async (deviceId: string) => (await devices.list()).find(device => device.id === deviceId);
+  const deviceById = (deviceId: string) => devices.findById(deviceId, { mode: true, freezeReason: true });
   const status = new GetCommandStatusHandler(repository);
   const finalizer = new FinalizeCommandHandler(repository);
   return { database, repository, creator, recovery, published, deviceById, status, finalizer };

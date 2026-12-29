@@ -1,3 +1,4 @@
+import { CommandResolver } from './graphql/command.resolver';
 import { Module, OnApplicationBootstrap } from '@nestjs/common';
 import { DbModule } from '../../infrastructure/database/db.module';
 import { MqttModule } from '../../infrastructure/mqtt/mqtt.module';
@@ -18,7 +19,9 @@ import { CommandResultsSubscriber } from './mqtt/command-results.subscriber';
 @Module({
   imports: [DbModule, MqttModule],
   controllers: [CommandsController],
+  exports: [CommandResolver],
   providers: [
+    CommandResolver,
     CommandResultsSubscriber,
     PostgresCommandRepository,
     CommandExpiryWorker,

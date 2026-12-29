@@ -1,0 +1,117 @@
+type Command {
+  commandId: ID!
+  expiresAt: DateTime!
+  failureReason: String
+  freezeReason: FreezeReason
+  mode: DeviceMode
+  reasonCode: String
+  status: CommandStatus!
+  type: CommandType!
+}
+
+enum CommandStatus {
+  applied
+  expired
+  failed
+  pending
+}
+
+enum CommandType {
+  replaceBag
+  resolveIncident
+  setMode
+  simulateDoorOpen
+}
+
+"""UTC timestamp with millisecond precision."""
+scalar DateTime
+
+type Device {
+  events: [DeviceEvent!]!
+  freezeReason: FreezeReason
+  historyRevision: String!
+  id: ID!
+  lastModeCommandId: ID
+  latestCommand: Command
+  latestReading: Reading
+  latitude: Float!
+  locationName: String!
+  longitude: Float!
+  mode: DeviceMode!
+  modeName: String!
+  modeVersion: SummaryVersion
+  notifications: [Notification!]!
+  ownerLanguage: Language!
+  version: SummaryVersion!
+}
+
+type DeviceConnection {
+  edges: [DeviceEdge!]!
+  nodes: [Device!]!
+  pageInfo: PageInfo!
+}
+
+type DeviceEdge {
+  cursor: String!
+  node: Device!
+}
+
+type DeviceEvent {
+  eventId: ID!
+  occurredAt: DateTime!
+  typeId: Int!
+}
+
+enum DeviceMode {
+  active
+  maintenance
+}
+
+enum FreezeReason {
+  waitingForReturo
+}
+
+enum Language {
+  en
+  ro
+}
+
+type Notification {
+  body: String!
+  deviceId: ID!
+  eventId: ID!
+  language: Language!
+  occurredAt: DateTime!
+  recipient: String!
+  subject: String!
+  translation: Translation
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  startCursor: String
+}
+
+type Query {
+  command(commandId: ID!, deviceId: ID!): Command
+  device(id: ID!): Device
+  devicesConnection(after: String, first: Int!): DeviceConnection!
+  notifications: [Notification!]!
+}
+
+type Reading {
+  fillPercent: Float!
+  incidentLocked: Boolean!
+  measuredAt: DateTime!
+  readingId: ID!
+}
+
+"""Non-negative safe integer encoded as a JSON number."""
+scalar SummaryVersion
+
+type Translation {
+  body: String!
+  language: Language!
+  subject: String!
+}

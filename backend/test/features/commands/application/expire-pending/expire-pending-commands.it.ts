@@ -30,7 +30,7 @@ test('expires a command in the background without applying results from another 
 
   await finalize(repository, { ...result, deviceId: 'sgr-01' }, new Date(expiresAt.getTime() - 1));
   assert.equal((await repository.find('sgr-01', command.commandId))?.status, 'expired');
-  const devices = await new PostgresDeviceRepository(database).list();
+  const devices = await new PostgresDeviceRepository(database).list({ mode: true }, { limit: 3 });
   assert.equal(devices.find(({ id }) => id === 'sgr-01')?.mode, 'active');
   assert.equal(devices.find(({ id }) => id === 'sgr-02')?.mode, 'active');
 });
@@ -67,7 +67,7 @@ test('worker defers to an on-time result even when its DB transaction starts aft
   await finalizing;
   await sweep;
   assert.equal((await repository.find(deviceId, command.commandId))?.status, 'applied');
-  const device = (await new PostgresDeviceRepository(database).list()).find(({ id }) => id === deviceId);
+  const device = await new PostgresDeviceRepository(database).findById(deviceId, { mode: true });
   assert.equal(device?.mode, 'maintenance');
 });
 

@@ -2,9 +2,9 @@ import type { TestContext } from 'node:test';
 import { Module, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-export async function startApi(t: TestContext, controller: Type, ...handlers: object[]) {
+export async function startApi(t: TestContext, controller: Type | Type[], ...handlers: object[]) {
   @Module({
-    controllers: [controller],
+    controllers: Array.isArray(controller) ? controller : [controller],
     providers: handlers.map(handler => ({ provide: handler.constructor, useValue: handler })),
   })
   class TestModule {}

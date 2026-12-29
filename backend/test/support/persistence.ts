@@ -6,7 +6,7 @@ import { after, before } from 'node:test';
 import { startPostgresFixture } from './postgres-fixture';
 import { FinalizeCommandHandler } from '../../src/features/commands/application/finalize/finalize-command.handler';
 import { GetDeviceDetailHandler } from '../../src/features/devices/application/get-device-detail/get-device-detail.handler';
-import { PostgresDeviceReadUnitOfWork } from '../../src/features/devices/infrastructure/postgres-device-read-unit-of-work';
+import { PostgresDeviceRepository } from '../../src/features/devices/infrastructure/postgres-device.repository';
 import { DeviceChangeOutbox } from '../../src/infrastructure/database/device-change-outbox';
 
 let postgres: Awaited<ReturnType<typeof startPostgresFixture>>;
@@ -17,13 +17,17 @@ before(async () => {
 
 after(() => postgres?.stop());
 
-export function findDetail(database: DatabaseService, deviceId: string) {
-  const snapshots = new PostgresDeviceReadUnitOfWork(database);
-  return new GetDeviceDetailHandler(snapshots).execute({ deviceId });
-}
+export const summarySelection = {
+  version: true, locationName: true, latitude: true, longitude: true, mode: true,
+  modeName: true, freezeReason: true, latestReading: true,
+};
 
 async function getDetail(database: DatabaseService, deviceId: string) {
-  const detail = await findDetail(database, deviceId);
+  const repository = new PostgresDeviceRepository(database);
+  const detail = await new GetDeviceDetailHandler(repository).execute({ deviceId }, {
+    ...summarySelection, ownerLanguage: true, modeVersion: true, lastModeCommandId: true,
+    latestCommand: true, events: true, notifications: true,
+  });
   assert.ok(detail);
   return detail;
 }

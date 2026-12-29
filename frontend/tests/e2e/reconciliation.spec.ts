@@ -32,7 +32,17 @@ test('a persisted Freeze without a result recovers on reconnect and remains expi
     const submitted = page.waitForResponse(r => r.url().endsWith(path + '/commands') && r.status() === 202);
     await wait.click();
     const { commandId } = await (await submitted).json();
-    const command = await (await page.request.get(path + '/commands/' + commandId)).json();
+    const response = await page.request.post('/api/graphql', { data: {
+      query: `query Pending($id: ID!) {
+        command(deviceId: "sgr-01", commandId: $id) { commandId type mode freezeReason expiresAt }
+      }`,
+      variables: { id: commandId },
+    } });
+    expect(response.ok()).toBe(true);
+    const result = await response.json();
+    expect(result.errors).toBeUndefined();
+    const command = result.data.command;
+    expect(command.commandId).toBe(commandId);
     // Execute the real state transition without a network. Only SQLite survives this process.
     await run('docker', ['run', '--rm', '--network', 'none', '--volumes-from', simulator,
       stdout.trim(), 'node', '--input-type=module', '-e', `

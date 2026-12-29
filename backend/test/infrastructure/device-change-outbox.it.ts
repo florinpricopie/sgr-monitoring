@@ -6,7 +6,7 @@ import { PostgresCommandRepository } from '../../src/features/commands/infrastru
 import { PostgresDeviceRepository } from '../../src/features/devices/infrastructure/postgres-device.repository';
 import { PostgresTelemetryRepository } from '../../src/features/telemetry/infrastructure/postgres-telemetry.repository';
 import { DeviceChangeOutbox } from '../../src/infrastructure/database/device-change-outbox';
-import { created, createDatabase, getDetail, finalize, outbox, changes } from '../support/persistence';
+import { created, createDatabase, getDetail, finalize, outbox, changes, summarySelection } from '../support/persistence';
 
 test('an outbox insert failure rolls back the reading, and disabling SQS leaves no backlog', async t => {
   const database = await createDatabase(t);
@@ -71,7 +71,7 @@ test('outbox keeps the exact versioned HTTP summary at each commit, including re
   };
   await telemetry.record(reading);
   await telemetry.record(reading);
-  const [first, other] = await devices.list();
+  const [first, other] = await devices.list(summarySelection, { limit: 3 });
   assert.equal(first.version, 1);
   assert.equal(other.version, 0);
   await assert.rejects(async () => {
@@ -80,7 +80,7 @@ test('outbox keeps the exact versioned HTTP summary at each commit, including re
   const command = created(await commands.create(deviceId, { type: 'setMode', mode: 'maintenance' }, 10));
   assert.equal((await getDetail(database, deviceId)).version, 1);
   await finalize(commands, { ...command, status: 'applied', reason: null }, new Date());
-  const [second] = await devices.list();
+  const [second] = await devices.list(summarySelection, { limit: 3 });
   assert.equal(second.version, 2);
   assert.equal(second.mode, 'maintenance');
   await database.query('UPDATE device_change_outbox SET available_at = now()');

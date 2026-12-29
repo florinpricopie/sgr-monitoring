@@ -9,3 +9,11 @@ export function mockFetch() {
   });
   return request;
 }
+
+export function deviceResponse(device: object) {
+  return Response.json({ data: { device } });
+}
+
+export function catalogResponse(nodes: object[], endCursor: string | null = null, hasNextPage = false) {
+  return Response.json({ data: { devicesConnection: { nodes, pageInfo: { hasNextPage, endCursor } } } });
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { HttpError } from '../../../shared/api/getJson';
+import { GraphQLRequestError } from '../../../shared/api/graphql';
 import { getDevice, saveOwnerLanguage, startDeviceUpdates } from '../../devices';
 import type { DeviceDetail } from '../../devices';
 import { useDeviceCommand } from './useDeviceCommand';
@@ -17,11 +17,13 @@ export function useDeviceDetail(deviceId: string) {
   );
 
   useEffect(() => {
+    let previous: DeviceDetail | undefined;
     let deadline: number | undefined;
     const subscription = startDeviceUpdates(deviceId, async signal => {
       const trackedId = pendingId.current;
-      const detail = await getDevice(deviceId, signal);
+      const detail = await getDevice(deviceId, signal, previous);
       if (signal.aborted) return;
+      previous = detail;
       setDevice(detail);
       setPollFailed(false);
       setErrorCode(undefined);
@@ -36,8 +38,13 @@ export function useDeviceDetail(deviceId: string) {
       }
       settle(trackedId, detail.latestCommand);
     }, error => {
-      if (error instanceof HttpError && error.status === 404) setDevice(null);
-      setErrorCode(error instanceof HttpError ? error.code : undefined);
+      const code = error instanceof GraphQLRequestError ? error.code : undefined;
+      if (code === 'DEVICE_NOT_FOUND') {
+        previous = undefined;
+        setDevice(null);
+        window.clearTimeout(deadline);
+      }
+      setErrorCode(code);
       setPollFailed(true);
     });
     updates.current = subscription;

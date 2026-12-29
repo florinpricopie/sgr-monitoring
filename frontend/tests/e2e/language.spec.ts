@@ -3,9 +3,12 @@ import { createDevice, createReading } from '../support/devices';
 
 test('keeps the selection when switching languages and restores English after reload', async ({ page }) => {
   await page.route('https://tile.openstreetmap.org/**', route => route.abort());
-  await page.route('**/api/devices', route => route.fulfill({
-    json: [createDevice({ latestReading: createReading({ fillPercent: 42.5 }) })],
-  }));
+  await page.route('**/api/graphql', route => {
+    const { operationName, variables } = route.request().postDataJSON();
+    if (operationName !== 'DeviceCatalog' || Object.keys(variables).length) return route.fallback();
+    const device = createDevice({ latestReading: createReading({ fillPercent: 42.5 }) });
+    return route.fulfill({ json: { data: { devicesConnection: { nodes: [device], pageInfo: { hasNextPage: false, endCursor: device.id } } } } });
+  });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'RO', pressed: true })).toBeVisible();
   const device = page.getByRole('button', { name: /sgr-01/ });

@@ -16,9 +16,9 @@ npm --prefix frontend run build
 
 | Feature | Application operations | Adapters |
 | --- | --- | --- |
-| [Commands](../backend/test/features/commands/application) | Create, get status, finalize, expire pending, republish pending | HTTP, MQTT, expiry worker |
-| [Devices](../backend/test/features/devices/application) | List devices, get detail, update owner language | HTTP |
-| [Events](../backend/test/features/events/application) | Record an event, get notifications | HTTP, MQTT |
+| [Commands](../backend/test/features/commands/application) | Create, get status, finalize, expire pending, republish pending | REST, GraphQL, MQTT, expiry worker |
+| [Devices](../backend/test/features/devices/application) | List devices, get detail, update owner language | REST, GraphQL |
+| [Events](../backend/test/features/events/application) | Record an event, get notifications | GraphQL, MQTT |
 | [Telemetry](../backend/test/features/telemetry/application) | Record telemetry | MQTT |
 
 The test build compiles TypeScript into `backend/.test-build`. Run one operation's fast tests or its integration tests with Docker running for the latter.
@@ -56,7 +56,7 @@ Run `npm test --prefix frontend` for both Vitest suites. Each suite groups tests
 | `unit` | Node.js for pure rules and architecture checks | `npm run test:unit --prefix frontend` |
 | `integration` | jsdom for React pages, components, hooks and simulated realtime updates | `npm run test:integration --prefix frontend` |
 | `e2e` | Chromium with polling | `npm run test:e2e --prefix frontend` |
-| `e2e/realtime.spec.ts` and `e2e/reconciliation.spec.ts` | Chromium with Floci and WebSocket delivery | `npm run test:e2e:realtime --prefix frontend` |
+| `e2e/incident.spec.ts`, `e2e/realtime.spec.ts` and `e2e/reconciliation.spec.ts` | Chromium with Floci and WebSocket delivery | `npm run test:e2e:realtime --prefix frontend` |
 
 Shared factories and transport doubles live in [tests/support](../frontend/tests/support). Run `npm run test:coverage --prefix frontend` to measure the two Vitest suites against all TypeScript and TSX files in `src`. CI requires 90% lines, 90% statements, 85% functions and 80% branches. Open `frontend/coverage/index.html` locally or download the `frontend-coverage` artifact from CI. The coverage report excludes the browser suites.
 
@@ -74,7 +74,7 @@ npm run test:e2e
 
 The default suite also covers [full bags and RetuRO](../frontend/tests/e2e/operations.spec.ts), [incidents and email](../frontend/tests/e2e/incident.spec.ts) and [offline recovery](../frontend/tests/e2e/recovery.spec.ts). The recovery test stops only the temporary simulator, reloads the operator page while a command is pending, waits for expiry and stale telemetry, then restarts the simulator. Filter a run with `npm run test:e2e -- recovery.spec.ts`.
 
-Run `npm run test:e2e:realtime` from `frontend/` on a trusted Docker host. Floci uses the Docker socket to launch Lambda containers and has control of the Docker engine. The [two-client scenario](../frontend/tests/e2e/realtime.spec.ts) checks that the operator's changes reach the map without a catalog read. Playwright closes the map socket and delays its next handshake while HTTP polling takes over. Releasing the handshake verifies resynchronization and live delivery again.
+Run `npm run test:e2e:realtime` from `frontend/` on a trusted Docker host. Floci uses the Docker socket to launch Lambda containers and has control of the Docker engine. The incident test exercises all three Admin operations and REST writes in both modes. The [two-client scenario](../frontend/tests/e2e/realtime.spec.ts) checks that the operator's changes reach the map without a catalog read. Playwright closes the map socket and delays its next handshake while HTTP polling takes over. Releasing the handshake verifies resynchronization and live delivery again.
 
 ## Queue and WebSocket integration
 
@@ -99,7 +99,7 @@ The [upgrade suite](../backend/test/compatibility/upgrade.test.ts) reconstructs 
 
 The [SQLite test](../simulator/test/backup.test.js) restores device state, queued events and command replay data. These are separate backups. For recovery, stop writers and preserve both stores at a consistent point. If the restored backend lacks a command that the simulator still reports, it accepts fresh readings and rejects the unverified mode. Check the [reconciliation rules](decisions/007-device-state-reconciliation.md) and reconcile the device with a new confirmed command before resuming operation.
 
-The [MQTT test](../tests/integration/mqtt/run.sh) stops Mosquitto until a Freeze expires, then requires fresh telemetry and successful Freeze and Unfreeze after reconnection. It uses a private Compose project and a random loopback port. The [Floci suite](../tests/integration/realtime/README.md) also tests Lambda errors, visibility retries and corrected redelivery on isolated test queues. It does not add a dead-letter queue to the demo.
+The [MQTT test](../tests/integration/mqtt/run.sh) stops Mosquitto until a Freeze expires, then requires fresh telemetry and successful Freeze and Unfreeze after reconnection. It also bootstraps a fresh SQLite store against a paused device and checks that readiness returns HTTP 503 when PostgreSQL stops. It uses a private Compose project and a random loopback port. The [Floci suite](../tests/integration/realtime/README.md) also tests Lambda errors, visibility retries and corrected redelivery on isolated test queues. It does not add a dead-letter queue to the demo.
 
 ## CI/CD
 

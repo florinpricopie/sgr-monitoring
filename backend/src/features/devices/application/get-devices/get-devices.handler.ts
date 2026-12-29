@@ -1,9 +1,9 @@
-import type { DeviceRepository } from '../device.repository';
+import type { DeviceListOptions, DeviceRepository, DeviceSelection } from '../device.repository';
 
 export class GetDevicesHandler {
-  constructor(private readonly devices: DeviceRepository) {}
+  constructor(private readonly devices: Pick<DeviceRepository, 'list'>) {}
 
-  execute() {
-    return this.devices.list();
+  execute(selection: DeviceSelection, options: DeviceListOptions) {
+    return this.devices.list(selection, options);
   }
 }

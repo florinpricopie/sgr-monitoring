@@ -28,7 +28,7 @@ Example for `sgr/devices/sgr-01/telemetry`.
 
 The simulator sends readings on connection, every five seconds, and after applying a command. It keeps reporting while collection is paused. `fillPercent` ranges from 0 to 100 and `measuredAt` records when the measurement was taken. The backend treats an omitted `incidentLocked` as `false` for compatibility with earlier messages.
 
-The backend stores one reading per `(deviceId, readingId)`. `GET /devices` selects the latest reading by `measuredAt` regardless of delivery order. The frontend labels a reading **Date vechi** (Stale data) when it reaches 20 seconds old. The fill level and reading time stay visible.
+The backend stores one reading per `(deviceId, readingId)`. The GraphQL catalog selects the latest reading by `measuredAt` regardless of delivery order. The frontend labels a reading **Date vechi** (Stale data) when it reaches 20 seconds old. The fill level and reading time stay visible.
 
 ### Mode snapshots
 
@@ -140,7 +140,7 @@ Upgrading from the original public demo (schema 008) applies migrations 009 thro
 
 1. Stop the old simulator and let pending commands settle. Start the backend with migration 015 before starting the new simulator. Unversioned results can change mode only while the stored version is null. Older readings still update measurements.
 2. Keep the SQLite volume. The first upgrade retains the local mode and initializes the reason from matching backend detail when available. Legacy SQLite did not store the original reason or mode command ID, so historical attribution is unavailable.
-3. Start the simulator with `BACKEND_DEVICES_URL` as in Compose. A missing store seeds its mode, reason, counter and last command ID from `GET /devices/{deviceId}`. An ordinary restart trusts the saved SQLite state.
+3. Start the simulator with `BACKEND_GRAPHQL_URL=http://backend:3000/graphql` inside Compose. For custom deployments replace the previous `BACKEND_DEVICES_URL` setting with this GraphQL endpoint. The [bootstrap query](api.md#operational-reads) supplies the mode, reason, counter and last command ID for a missing store. An ordinary restart trusts versioned SQLite state, including version zero. Standalone operation requires both backend variables to be absent. With only the legacy variable set, startup stops before opening SQLite or connecting to MQTT. When both are set, the GraphQL URL takes precedence. An empty value, relative path or URL outside HTTP and HTTPS is rejected.
 4. Upgrade the UI to see reconciliation feedback. Older clients can still use the existing catalog fields.
 
 For a controlled store replacement, stop the old writer, drain pending deliveries and ensure PostgreSQL has the last reported version before seeding a new store. A lost, unreported transition cannot be reconstructed. If either database was restored independently with uncertain history, restore a consistent pair and clear stale broker deliveries before resuming. The demo has no device generation identifier to distinguish conflicting histories.

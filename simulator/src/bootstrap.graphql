@@ -1,0 +1,3 @@
+query DeviceBootstrap($id: ID!) {
+  device(id: $id) { id mode freezeReason modeVersion lastModeCommandId }
+}

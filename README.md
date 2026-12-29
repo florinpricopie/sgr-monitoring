@@ -25,7 +25,9 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 ## Architecture
 
-The browser reads device state and sends operator commands over HTTP. The backend exchanges telemetry, commands and events with the simulator over MQTT. The default UI polls every two seconds.
+The browser uses GraphQL for the catalog and device details. The simulator also uses GraphQL to initialize missing local state. Operator commands and language changes use REST. The backend exchanges telemetry, commands and events with the simulator over MQTT. The default UI polls every two seconds.
+
+**Breaking change in v1.5.0.** Clients built for v1.0.0 must move four REST reads to GraphQL. See the [request mapping](docs/api.md#device-read-migration) and [upgrade and rollback instructions](docs/releases.md#device-read-cutover).
 
 The [optional realtime stack](docs/realtime.md) uses a PostgreSQL outbox and locally emulated AWS services to push changes over WebSockets. The UI resumes polling during disconnects.
 
@@ -37,7 +39,15 @@ For a tagged version, see [running a prebuilt release](docs/releases.md). To bui
 docker compose up --build -d --wait
 ```
 
-Open the [map](http://localhost:8080/) and [operator console](http://localhost:8080/admin) side by side. Select **EN** in each view for the labels below. The UI defaults to Romanian. The [device catalog](http://localhost:3000/devices) returns JSON. OpenStreetMap tiles need internet access.
+Open the [map](http://localhost:8080/) and [operator console](http://localhost:8080/admin) side by side. Select **EN** in each view for the labels below. The UI defaults to Romanian. OpenStreetMap tiles need internet access.
+
+Check [backend readiness](http://localhost:3000/ready) and fetch the [GraphQL catalog](docs/api.md#graphql-catalog) from a terminal with curl and jq.
+
+```sh
+curl -fsS http://localhost:3000/ready
+curl -fsS --json '{"query":"{ devicesConnection(first: 100) { nodes { id locationName mode } pageInfo { hasNextPage endCursor } } }"}' http://localhost:3000/graphql |
+  jq -e 'if .errors != null then error("Catalog query failed") else .data.devicesConnection end'
+```
 
 The backend applies migrations and loads the demo machines. The simulator reports every five seconds. Stop with `docker compose down`. Docker volumes retain machine state, history and queued events between runs.
 
@@ -63,6 +73,7 @@ In **Administration**, select **Details and commands** for a machine. Wait for *
 
 - [System architecture](docs/architecture.md) and [design decisions](docs/architecture.md#architectural-decisions)
 - [HTTP API](docs/api.md) and [MQTT device protocol](docs/device-protocol.md)
+- [GraphQL catalog](docs/api.md#graphql-catalog) and [migration history](docs/graphql-migration.md)
 - [WebSocket setup and recovery](docs/realtime.md)
 - [Tests, CI and packaged demo](docs/testing.md)
 

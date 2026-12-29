@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+**Breaking API change for v1.0.0 clients.** The catalog, device detail, command status and notification inbox GET routes return 404. See the [request mapping](docs/api.md#device-read-migration) and [upgrade and rollback guide](docs/releases.md#device-read-cutover).
+
+- Query the catalog with cursor pagination through `devicesConnection`. The backend selects the requested device fields in PostgreSQL.
+- Read device details, command status and notifications through `POST /graphql`. Commands and language changes still use REST.
+- Use `GET /ready` for database readiness and `BACKEND_GRAPHQL_URL` for simulator bootstrap.
+
 ## 1.0.0
 
 First versioned release of the local SGR Monitoring demo.

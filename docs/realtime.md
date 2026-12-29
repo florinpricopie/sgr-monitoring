@@ -63,7 +63,7 @@ When the summary changes, the same message also carries a `summary` field contai
 | Event | Subscription | Refresh |
 | --- | --- | --- |
 | `device.summary.updated` | `*` | Replace one device locally using `data` |
-| `device.detail.updated` | Matching device ID | Operator detail via `GET /devices/{deviceId}` |
+| `device.detail.updated` | Matching device ID | [DeviceStatus and conditional DeviceHistory](api.md#admin-refresh-cycle) |
 
 A detail frame tells the client which resource to fetch.
 
@@ -73,7 +73,7 @@ A detail frame tells the client which resource to fetch.
 
 A new telemetry reading or a reconciled change to mode or freeze reason affects both views. Command creation, expiry, failure and results that leave the summary unchanged affect only detail. A recorded event and its simulated notification also affect only detail. Duplicate MQTT writes produce no new rows. Replacing an expired command produces a single detail update.
 
-The summary WebSocket event contains the same public fields as one entry in `GET /devices`. A device starts at version zero. New readings and reconciled mode or freeze reason changes increment that device’s version even with SQS disabled. Changes confined to detail leave it unchanged.
+The summary WebSocket event includes all [DeviceCatalog fields](api.md#graphql-catalog) plus `modeName` and, for a reading, `readingId`. The client validates the full frame and retains only catalog fields. A device starts at version zero. New readings and reconciled mode or freeze reason changes increment that device’s version even with SQS disabled. Changes confined to detail leave it unchanged.
 
 ```json
 {
@@ -95,7 +95,7 @@ The summary WebSocket event contains the same public fields as one entry in `GET
 
 ## Transactional outbox
 
-With SQS configured, [DeviceChangeOutbox](../backend/src/infrastructure/database/device-change-outbox.ts) inserts one row per changed device transaction with a unique ID, device ID and optional summary into `device_change_outbox` in the same PostgreSQL transaction as the change. For changes affecting the catalog, the same transaction advances the version and captures the [device_summaries view](../backend/src/infrastructure/database/migrations/012-version-device-summary.ts) as JSON. HTTP reads use that view too. Retries reuse the saved payload. Migration 012 populates pending summary rows from the state at upgrade time. A failed insert rolls back the write. A failed commit leaves no notification. With no queue URL, the backend skips both inserts and delivery. Previously queued rows remain available when SQS is enabled again. Migration 013 drops the redundant `event_type` column. Existing outbox rows have no shared transaction identifier, so they retain their individual IDs and can trigger an extra detail refresh during the upgrade. The Lambda accepts older queued summary and detail messages. Upgrade the backend and realtime stack together.
+With SQS configured, [DeviceChangeOutbox](../backend/src/infrastructure/database/device-change-outbox.ts) inserts one row per changed device transaction with a unique ID, device ID and optional summary into `device_change_outbox` in the same PostgreSQL transaction as the change. For changes affecting the catalog, the same transaction advances the version and captures the [device_summaries view](../backend/src/infrastructure/database/migrations/012-version-device-summary.ts) as JSON. GraphQL reads project the selected fields directly from the source tables. [Outbox tests](../backend/test/infrastructure/device-change-outbox.it.ts) compare complete catalog summaries with the saved payloads. Retries reuse the saved payload. Migration 012 populates pending summary rows from the state at upgrade time. A failed insert rolls back the write. A failed commit leaves no notification. With no queue URL, the backend skips both inserts and delivery. Previously queued rows remain available when SQS is enabled again. Migration 013 drops the redundant `event_type` column. Existing outbox rows have no shared transaction identifier, so they retain their individual IDs and can trigger an extra detail refresh during the upgrade. The Lambda accepts older queued summary and detail messages. Upgrade the backend and realtime stack together.
 
 One background loop per backend process checks for work every 500 ms when idle and drains ready rows sequentially. An atomic update with `FOR UPDATE SKIP LOCKED` reserves a row for ten seconds. The loop releases the database connection before sending to SQS. It deletes the row only after SQS accepts the message. On failure it logs a warning, waits two seconds and continues. Failed or interrupted deliveries become eligible when the reservation expires.
 
@@ -135,7 +135,7 @@ sequenceDiagram
     WS-->>UI: Summary or detail update
 ```
 
-The [client](../frontend/src/features/devices/api/deviceUpdates.ts) doubles retry delays from one second to 30 seconds. On the catalog, an HTTP snapshot wins a version tie. Ignore older snapshots and duplicate frames. On a device page, coalesce notifications during a read into one follow-up GET. See [ADR 002](decisions/002-device-updates.md) and [ADR 006](decisions/006-transactional-outbox.md).
+The [client](../frontend/src/features/devices/api/deviceUpdates.ts) doubles retry delays from one second to 30 seconds. On the catalog, an HTTP snapshot wins a version tie. Ignore older snapshots and duplicate frames. On a device page, coalesce notifications during a read into one follow-up refresh. See [ADR 002](decisions/002-device-updates.md) and [ADR 006](decisions/006-transactional-outbox.md).
 
 ## Limitations
 

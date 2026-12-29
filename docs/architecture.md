@@ -7,34 +7,36 @@ SGR Monitoring connects a React frontend, a NestJS backend, and a Node.js simula
 ```mermaid
 flowchart LR
     Browser[React and Leaflet] -->|HTTP| Nginx[Nginx]
-    Nginx -->|REST API| Backend[NestJS backend]
+    Nginx -->|GraphQL and REST| Backend[NestJS backend]
     Backend -->|SQL| Postgres[(PostgreSQL)]
     Backend <-->|MQTT| Broker[Mosquitto]
     Broker <-->|MQTT| Simulator[Node.js simulator]
+    Simulator -->|GraphQL bootstrap| Backend
     Simulator -->|SQL| SQLite[(SQLite)]
 ```
 
 ## System components
 
-The map and operator console share a catalog. Nginx serves both views and forwards requests to NestJS. PostgreSQL holds the reconciled operating mode and command history. Each simulated machine keeps its own operational state in SQLite. An optional [delivery path](realtime.md) adds an outbox, SQS, Lambda, DynamoDB and API Gateway in Floci.
+The map and operator console share a [GraphQL catalog](api.md#graphql-catalog). The operator detail view uses GraphQL. Commands and language changes use REST. Nginx serves both views and forwards requests to NestJS. PostgreSQL holds the reconciled operating mode and command history. Each simulated machine keeps its own operational state in SQLite. An optional [delivery path](realtime.md) adds an outbox, SQS, Lambda, DynamoDB and API Gateway in Floci.
 
 ## Backend
 
 The backend uses feature-first Clean Architecture in one NestJS application. Start in [features](../backend/src/features) and open the module for the operation you want to change. Each feature owns its wiring, application contracts and adapters. [AppModule](../backend/src/app.module.ts) brings the four modules together.
 
-[Commands](../backend/src/features/commands) uses all five folders below. Smaller features use only the folders they need.
+Each feature uses the folders it needs.
 
 | Folder | Responsibility |
 | --- | --- |
 | `domain` | Pure types and rules such as command ID validation. |
 | `application` | Use cases and contracts for storage and publishing. Depends only on application and domain code. |
-| `http` | Controllers, request parsing and HTTP response mapping. |
+| `graphql` | Resolvers delegate to feature handlers. AppModule assembles the root fields for the [shared endpoint and schema](../backend/src/shared/graphql). |
+| `http` | REST controllers, request parsing and HTTP response mapping. |
 | `mqtt` | Incoming message parsing, dispatch to application operations and event acknowledgments. |
 | `infrastructure` | Feature-specific SQL and outbound command publishing. |
 
 The shared [database](../backend/src/infrastructure/database) and [MQTT](../backend/src/infrastructure/mqtt) modules manage connections, migrations and broker subscriptions. [Shared contracts](../backend/src/shared) contain the machine mode, command status and notification types and the MQTT client interface used by subscribers.
 
-The [architecture tests](../backend/test/architecture/features.test.ts) check import directions within features and reject direct imports between features, including type-only dependencies. Run them with the backend unit suite. Controllers and MQTT subscribers call application handlers through `execute`. Architecture tests also flag direct adapter imports of application repositories, runtime imports in rules and common SQL statements in handlers.
+The [architecture tests](../backend/test/architecture/features.test.ts) check import directions within features and reject direct imports between features, including type-only dependencies. Run them with the backend unit suite. REST controllers, GraphQL resolvers and MQTT subscribers call application handlers through `execute`. Architecture tests also flag direct adapter imports of application repositories, runtime imports in rules and common SQL statements in handlers.
 
 ### Command, handler and rules
 
@@ -48,29 +50,37 @@ See [real-time updates](realtime.md) for queue configuration, delivery and recov
 
 Application contracts live in each feature's `application` directory. For repositories injected directly, an abstract class doubles as the NestJS token. The events write path injects [EventUnitOfWork](../backend/src/features/events/application/event-unit-of-work.ts) instead. Each transaction gets its own [EventRepository](../backend/src/features/events/application/event.repository.ts) bound to the selected device and database connection.
 
-The commands module uses `useExisting` so `CommandRepository`, `CommandReader` and `CommandFinalizer` share one PostgreSQL instance. The HTTP status endpoint and MQTT result subscriber each depend on the single operation they need. The publisher remains a separate contract.
+The commands module uses `useExisting` so `CommandRepository`, `CommandReader` and `CommandFinalizer` share one PostgreSQL instance. The GraphQL command resolver and MQTT result subscriber each depend on the single operation they need. The publisher remains a separate contract.
 
 ### Features
 
 | Module | Responsibility |
 | --- | --- |
-| [devices](../backend/src/features/devices) | Serves `GET /devices`. Each response entry includes the machine location, reconciled mode and Freeze reason, and the most recent reading by `measuredAt`. `latestReading` is `null` until the first valid reading. |
+| [devices](../backend/src/features/devices) | Serves the paginated GraphQL catalog and detail. The built-in catalog selection includes the machine location, reconciled mode and Freeze reason, and the most recent reading by `measuredAt`. `latestReading` is `null` until the first valid reading. |
 | [telemetry](../backend/src/features/telemetry) | Validates and stores MQTT readings, including whether an incident has stopped collection. PostgreSQL deduplicates readings by `(deviceId, readingId)`. |
 | [commands](../backend/src/features/commands) | Persists commands before publishing them and allows one pending command per machine. A timely `setMode` success reconciles the mode when finalizing the command. Expiration frees the slot for the next command. |
-| [events](../backend/src/features/events) | Deduplicates events by `(deviceId, eventId)` and stores the simulated email for a new tamper incident in the same database operation. `GET /devices/notifications` exposes the inbox. |
+| [events](../backend/src/features/events) | Deduplicates events by `(deviceId, eventId)` and stores the simulated email for a new tamper incident in the same database operation. The GraphQL `notifications` query exposes the inbox. |
 
 ### Device list and detail
 
-The [device repository](../backend/src/features/devices/application/device.repository.ts) lists device summaries. The public map and operator list use the summary query. Selecting a device in the operator list opens its detail screen and stops list updates. Each refresh uses [one detail request](api.md#device-detail) for the current reading, command, recent events and simulated emails.
+The [GraphQL schema](../backend/schema.graphql) uses one Device type for the catalog and individual lookups. The [read contract](../backend/src/features/devices/application/device.repository.ts) uses one `DeviceReadModel` and one `DeviceSelection` for both fields. Each row has an ID for identity and cursor generation. Other properties are absent unless requested. A selected nullable field can be null. `DeviceListOptions` carries the limit and optional cursor ID separately. One [DevicesResolver](../backend/src/features/devices/graphql/devices.resolver.ts) evaluates [selections](../backend/src/features/devices/graphql/device-selection.ts) for the paginated catalog and detail. It delegates list reads to GetDevicesHandler and ID lookups to GetDeviceDetailHandler.
 
-[GetDeviceDetailHandler](../backend/src/features/devices/application/get-device-detail/get-device-detail.handler.ts) reads the summary with the owner language, the latest command, recent events and recent notifications in sequence. A missing summary ends the query early. The [read unit of work](../backend/src/features/devices/infrastructure/postgres-device-read-unit-of-work.ts) opens a read-only PostgreSQL transaction at REPEATABLE READ isolation. All four queries use the same connection and snapshot. Each history is scoped to the device and limited to its 25 most recent entries.
+The [device read repository](../backend/src/features/devices/infrastructure/postgres-device.repository.ts) selects columns from `devices` using a fixed mapping of field names to SQL expressions. It joins the device mode lookup only for `mode` or `modeName`. It reads telemetry only for `latestReading`. The outbox retains the complete `DeviceSummary` from the `device_summaries` view. A single PostgreSQL statement gives each page one snapshot. Separate ordered subqueries avoid multiplying event and notification rows. PostgreSQL still performs work per device. The number of client round trips stays constant per page. The [SQL projections](../backend/src/features/devices/infrastructure/device-projections.ts) are shared with individual reads.
+
+The [paginated catalog](api.md#paginated-catalog) uses GetDevicesHandler. The resolver decodes a versioned cursor into a device ID. PostgreSQL applies `WHERE d.id > $1 ORDER BY d.id LIMIT $2` with bound values. One extra row determines hasNextPage. Both nodes and edges share the same projected rows and one SQL call. The browser requests 100 nodes at a time. Each page has its own database snapshot. After all pages arrive, the browser reconciles them with the latest WebSocket versions before replacing the list.
+
+The [shared SQL projections](../backend/src/infrastructure/database/read-projections.ts) keep command status and notification fields consistent across standalone queries and device relations. The inbox and per-device histories use the same [limit](../backend/src/shared/domain/history.ts).
+
+The public map and operator list use the summary query. Selecting a device in the operator list opens its detail screen and stops list updates. The [Admin queries](api.md#admin-refresh-cycle) load a complete snapshot once and refresh the status independently of events and simulated emails.
+
+[GetDeviceDetailHandler](../backend/src/features/devices/application/get-device-detail/get-device-detail.handler.ts) calls `findById` on the same [DeviceRepository](../backend/src/features/devices/application/device.repository.ts) that serves `list`. The bound predicate `WHERE d.id = $1` selects one device. An unknown ID returns null. GraphQL chooses the sections to include. Each history contains up to 25 entries per device. All sections share one PostgreSQL statement snapshot, so the [unified repository](rest-baseline.md#unified-read-repository) needs no explicit read transaction. Independent reads still need revision checks.
 
 [UpdateOwnerLanguageHandler](../backend/src/features/devices/application/update-owner-language/update-owner-language.handler.ts) accepts Romanian and English. Its dedicated writer changes the preference and queues a detail update in one transaction. Saving the same value again produces no update. This operation leaves pending commands untouched.
 
 ### Commands
 
 1. [CreateCommandHandler](../backend/src/features/commands/application/create/create-command.handler.ts) validates the requested mode and freeze reason with [CreateCommandRules](../backend/src/features/commands/application/create/create-command.rules.ts). The rules supply the ten-second lifetime. PostgreSQL uses its own clock to compute the deadline under lock and enforces the same duration with a constraint. A conflict returns the existing ID when available and skips publishing.
-2. [PostgresCommandRepository](../backend/src/features/commands/infrastructure/postgres-command.repository.ts) locks the device through [CommandTransactions](../backend/src/infrastructure/database/command-transactions.ts). New command requests can expire a previous command under the same lock. Both GET endpoints read the committed status without locking the device or changing command state. A partial unique index enforces one pending command per device.
+2. [PostgresCommandRepository](../backend/src/features/commands/infrastructure/postgres-command.repository.ts) locks the device through [CommandTransactions](../backend/src/infrastructure/database/command-transactions.ts). New command requests can expire a previous command under the same lock. The GraphQL fields `command` and `device.latestCommand` read the committed status without locking the device or changing command state. A partial unique index enforces one pending command per device.
 3. After commit, the publisher sends the stored ID and deadline. A publish failure leaves the command pending. At startup [CommandsModule](../backend/src/features/commands/commands.module.ts) waits for MQTT subscriptions before recovering unexpired pending commands.
 4. The result subscriber forwards the MQTT receipt time to [FinalizeCommandHandler](../backend/src/features/commands/application/finalize/finalize-command.handler.ts). Under the device lock, the rules accept a pending command only before its deadline. An applied mode change updates the machine in the same transaction. The database checks eligibility again on write. The [protocol](device-protocol.md#commands-and-results) defines the deadline and how late results are handled.
 
@@ -91,7 +101,7 @@ Run one backend instance. The persistent MQTT session uses a fixed client ID. Th
 
 Nginx serves the [React app](../frontend/src) and proxies `/api/` requests to NestJS. The [device update client](../frontend/src/features/devices/api/deviceUpdates.ts) loads a snapshot immediately and resynchronizes when the socket opens. The realtime Compose build sets `VITE_WEBSOCKET_URL`. When the URL is absent or the connection is down, the screen polls every two seconds. Reconnect delays double from one second to a maximum of 30 seconds.
 
-The map and operator list apply only newer summaries for known devices and keep the other objects unchanged. A late HTTP snapshot cannot replace a newer socket update. Detail frames still trigger a detail GET. A detail event during a read queues one more refresh. Failed reads retry after two seconds. The command screen also refreshes after a POST and at the pending command deadline. If the worker has yet to commit, the screen schedules another check while the status remains pending.
+The map and operator list apply only newer summaries for known devices and keep the other objects unchanged. A late HTTP snapshot cannot replace a newer socket update. Detail frames trigger DeviceStatus and, if the history revision changed, DeviceHistory. A detail event during a read queues one more refresh. Failed reads retry after two seconds. The command screen also refreshes after a POST and at the pending command deadline. If the worker has yet to commit, the screen schedules another check while the status remains pending.
 
 - The public map at `/` uses React Leaflet to show the three machines. The list and the selected pin show the fill level, reading time, and reasons collection stopped. In both places, the latest reading is marked stale when it reaches 20 seconds old.
 - The operator console at `/admin` lists the machines. React Router opens `/admin/devices/:id` and redirects legacy `/admin?device=:id` links. Select a machine to submit commands, follow results and view its event history and simulated inbox. The browser saves pending command IDs in session storage so it can resume tracking after a reload.
@@ -101,7 +111,7 @@ The map and operator list apply only newer summaries for known devices and keep 
 `app` owns navigation and composes the three features. The map loads on demand. The catalog hook runs on the map and admin list. Opening a detail route replaces the catalog subscription with a subscription for that device.
 
 - [devices](../frontend/src/features/devices) owns the device schemas, status rules, catalog state and update transport. Zod validates HTTP data and pushed summaries before reconciliation. Newer versions win. At equal versions an HTTP snapshot can replace the cached value and duplicate socket frames are ignored.
-- [admin](../frontend/src/features/admin) owns operator actions. The detail hook reads one snapshot for the machine, command, inbox and events. The command hook stores the pending ID per device in session storage. Only reads started after the ID became known can settle it.
+- [admin](../frontend/src/features/admin) owns operator actions. The detail hook retains the last complete snapshot until it can reconcile status and history. The command hook stores the pending ID per device in session storage. Only reads started after the ID became known can settle it.
 - [map](../frontend/src/features/map) owns Leaflet, selection and stale reading indicators.
 - [shared](../frontend/src/shared) contains the HTTP helper and global styles and stays independent of app and features.
 
@@ -137,7 +147,7 @@ The [simulator](../simulator/src) runs one instance per machine in one Node.js p
 | `postgres-data` | Device catalog, telemetry history, commands, events, simulated emails and pending outbox entries. |
 | `simulator-data` | SQLite database with machine state, command results, and events awaiting confirmation. |
 
-On startup, a machine without local SQLite state reads the mode snapshot from backend device detail. A transition that raises an event records the new state and queues the event in one SQLite transaction. The simulator removes the event only after the backend confirms persistence. The delivery rules, topics, and payloads are documented in the [device protocol](device-protocol.md).
+On startup, a machine without local SQLite state reads the mode snapshot using [DeviceBootstrap](api.md#operational-reads). A transition that raises an event records the new state and queues the event in one SQLite transaction. The simulator removes the event only after the backend confirms persistence. The delivery rules, topics, and payloads are documented in the [device protocol](device-protocol.md).
 
 ## Communication flows
 
@@ -178,7 +188,7 @@ sequenceDiagram
     else Duplicate
         DB-->>API: No change
     end
-    UI->>API: Read catalog over HTTP
+    UI->>API: Query DeviceCatalog over HTTP
     API-->>UI: Latest reading by measurement time
 ```
 
